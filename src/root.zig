@@ -1,4 +1,5 @@
-//! Text primitives in Zig.
+//! Unicode character data and algorithms in Zig, generated from the Unicode
+//! Character Database.
 //!
 //! `unicode` holds the character data: general categories, scripts, blocks,
 //! UAX #31 identifiers, white space, and case mapping. `normalize` implements
