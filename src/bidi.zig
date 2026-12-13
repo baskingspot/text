@@ -9,6 +9,9 @@
 //! `isMirrored` and `mirror` expose the data L4 needs.
 
 const std = @import("std");
+const print = std.debug.print;
+const Io = std.Io;
+const Allocator = std.mem.Allocator;
 const tables = @import("tables.zig");
 const build_options = @import("build_options");
 
@@ -37,7 +40,7 @@ pub const Resolved = struct {
     /// The visual order, left to right, as indexes into the input.
     order: []usize,
 
-    pub fn deinit(self: Resolved, allocator: std.mem.Allocator) void {
+    pub fn deinit(self: Resolved, allocator: Allocator) void {
         allocator.free(self.levels);
         allocator.free(self.order);
     }
@@ -104,7 +107,7 @@ pub fn paragraphLevel(input: []const u21) u8 {
 
 /// Resolve one paragraph. The caller frees the result with `deinit`.
 pub fn resolve(
-    allocator: std.mem.Allocator,
+    allocator: Allocator,
     input: []const u21,
     direction: Direction,
 ) !Resolved {
@@ -251,7 +254,7 @@ pub fn resolve(
 }
 
 fn resolveSequence(
-    allocator: std.mem.Allocator,
+    allocator: Allocator,
     chars: []const Char,
     levels: []u8,
     paragraph_level: u8,
@@ -334,7 +337,7 @@ fn resolveSequence(
 }
 
 fn matchIsolates(
-    allocator: std.mem.Allocator,
+    allocator: Allocator,
     chars: []const Char,
     matching_pdi: []?usize,
 ) !void {
@@ -349,7 +352,7 @@ fn matchIsolates(
     }
 }
 
-fn collectRuns(allocator: std.mem.Allocator, chars: []const Char) ![]Run {
+fn collectRuns(allocator: Allocator, chars: []const Char) ![]Run {
     var runs: std.ArrayList(Run) = .empty;
     defer runs.deinit(allocator);
     var start: usize = 0;
@@ -363,7 +366,7 @@ fn collectRuns(allocator: std.mem.Allocator, chars: []const Char) ![]Run {
 }
 
 fn processSequence(
-    allocator: std.mem.Allocator,
+    allocator: Allocator,
     chars: []const Char,
     sequence: []const usize,
     final_levels: []u8,
@@ -479,7 +482,7 @@ const BracketPair = struct {
 };
 
 fn resolveBrackets(
-    allocator: std.mem.Allocator,
+    allocator: Allocator,
     types: []Class,
     chars: []const Char,
     sequence: []const usize,
@@ -823,9 +826,9 @@ test "BidiTest.txt" {
     if (directory.len == 0) return error.SkipZigTest;
 
     const allocator = testing.allocator;
-    const path = try std.Io.Dir.path.join(allocator, &.{ directory, "BidiTest.txt" });
+    const path = try Io.Dir.path.join(allocator, &.{ directory, "BidiTest.txt" });
     defer allocator.free(path);
-    const data = try std.Io.Dir.cwd().readFileAlloc(
+    const data = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         path,
         allocator,
@@ -869,7 +872,7 @@ test "BidiTest.txt" {
         var names = std.mem.tokenizeAny(u8, body[0..semicolon], " \t");
         while (names.next()) |name| {
             try code_points.append(allocator, representative(name) orelse {
-                std.debug.print("unknown class {s}\n", .{name});
+                print("unknown class {s}\n", .{name});
                 return error.TestUnexpectedResult;
             });
         }
@@ -884,13 +887,13 @@ test "BidiTest.txt" {
             const resolved = try resolve(allocator, code_points.items, entry.direction);
             defer resolved.deinit(allocator);
             expectLevels(expected_levels, resolved.levels) catch {
-                std.debug.print("BidiTest levels: {s}; {any} expected {any} got {any}\n", .{
+                print("BidiTest levels: {s}; {any} expected {any} got {any}\n", .{
                     body[0..semicolon], code_points.items, expected_levels, resolved.levels,
                 });
                 return error.TestUnexpectedResult;
             };
             testing.expectEqualSlices(usize, expected_order, resolved.order) catch {
-                std.debug.print("BidiTest order: {s}; {any} expected {any} got {any}\n", .{
+                print("BidiTest order: {s}; {any} expected {any} got {any}\n", .{
                     body[0..semicolon], code_points.items, expected_order, resolved.order,
                 });
                 return error.TestUnexpectedResult;
@@ -904,9 +907,9 @@ test "BidiCharacterTest.txt" {
     if (directory.len == 0) return error.SkipZigTest;
 
     const allocator = testing.allocator;
-    const path = try std.Io.Dir.path.join(allocator, &.{ directory, "BidiCharacterTest.txt" });
+    const path = try Io.Dir.path.join(allocator, &.{ directory, "BidiCharacterTest.txt" });
     defer allocator.free(path);
-    const data = try std.Io.Dir.cwd().readFileAlloc(
+    const data = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         path,
         allocator,
@@ -951,19 +954,19 @@ test "BidiCharacterTest.txt" {
         const resolved = try resolve(allocator, code_points.items, direction);
         defer resolved.deinit(allocator);
         testing.expectEqual(paragraph_level, resolved.paragraph_level) catch {
-            std.debug.print("BidiCharacter paragraph: {s} expected {d} got {d}\n", .{
+            print("BidiCharacter paragraph: {s} expected {d} got {d}\n", .{
                 line, paragraph_level, resolved.paragraph_level,
             });
             return error.TestUnexpectedResult;
         };
         expectLevels(expected_levels, resolved.levels) catch {
-            std.debug.print("BidiCharacter levels: {s} expected {any} got {any}\n", .{
+            print("BidiCharacter levels: {s} expected {any} got {any}\n", .{
                 line, expected_levels, resolved.levels,
             });
             return error.TestUnexpectedResult;
         };
         testing.expectEqualSlices(usize, expected_order, resolved.order) catch {
-            std.debug.print("BidiCharacter order: {s} expected {any} got {any}\n", .{
+            print("BidiCharacter order: {s} expected {any} got {any}\n", .{
                 line, expected_order, resolved.order,
             });
             return error.TestUnexpectedResult;
@@ -971,7 +974,7 @@ test "BidiCharacterTest.txt" {
     }
 }
 
-fn parseLevelList(allocator: std.mem.Allocator, text: []const u8) ![]?u8 {
+fn parseLevelList(allocator: Allocator, text: []const u8) ![]?u8 {
     var levels: std.ArrayList(?u8) = .empty;
     errdefer levels.deinit(allocator);
     var tokens = std.mem.tokenizeAny(u8, text, " \t\r");
@@ -985,7 +988,7 @@ fn parseLevelList(allocator: std.mem.Allocator, text: []const u8) ![]?u8 {
     return levels.toOwnedSlice(allocator);
 }
 
-fn parseOrder(allocator: std.mem.Allocator, text: []const u8) ![]usize {
+fn parseOrder(allocator: Allocator, text: []const u8) ![]usize {
     var order: std.ArrayList(usize) = .empty;
     errdefer order.deinit(allocator);
     var tokens = std.mem.tokenizeAny(u8, text, " \t\r");

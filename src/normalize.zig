@@ -6,6 +6,8 @@
 //! the Hangul syllable algorithm.
 
 const std = @import("std");
+const Io = std.Io;
+const Allocator = std.mem.Allocator;
 const tables = @import("tables.zig");
 const build_options = @import("build_options");
 
@@ -23,7 +25,7 @@ pub const Form = enum {
 
 /// Normalize `input` into `form`. The caller frees the result.
 pub fn normalize(
-    allocator: std.mem.Allocator,
+    allocator: Allocator,
     form: Form,
     input: []const u21,
 ) ![]u21 {
@@ -45,7 +47,7 @@ pub fn normalize(
 /// True when `input` is already in `form`. The check normalizes and compares,
 /// so it allocates.
 pub fn isNormalized(
-    allocator: std.mem.Allocator,
+    allocator: Allocator,
     form: Form,
     input: []const u21,
 ) !bool {
@@ -85,7 +87,7 @@ const hangul = struct {
 };
 
 fn decomposeInto(
-    allocator: std.mem.Allocator,
+    allocator: Allocator,
     out: *std.ArrayList(u21),
     cp: u21,
     compatibility: bool,
@@ -291,9 +293,9 @@ test "NormalizationTest.txt" {
     if (directory.len == 0) return error.SkipZigTest;
 
     const allocator = testing.allocator;
-    const path = try std.Io.Dir.path.join(allocator, &.{ directory, "NormalizationTest.txt" });
+    const path = try Io.Dir.path.join(allocator, &.{ directory, "NormalizationTest.txt" });
     defer allocator.free(path);
-    const data = try std.Io.Dir.cwd().readFileAlloc(
+    const data = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         path,
         allocator,
@@ -348,7 +350,7 @@ test "NormalizationTest.txt" {
     }
 }
 
-fn parseSequence(allocator: std.mem.Allocator, text: []const u8) ![]u21 {
+fn parseSequence(allocator: Allocator, text: []const u8) ![]u21 {
     var out: std.ArrayList(u21) = .empty;
     errdefer out.deinit(allocator);
     var tokens = std.mem.tokenizeScalar(u8, text, ' ');
@@ -359,7 +361,7 @@ fn parseSequence(allocator: std.mem.Allocator, text: []const u8) ![]u21 {
 }
 
 fn expectNormalized(
-    allocator: std.mem.Allocator,
+    allocator: Allocator,
     form: Form,
     input: []const u21,
     expected: []const u21,
