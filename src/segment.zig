@@ -11,6 +11,9 @@
 //! `DerivedCoreProperties.txt`.
 
 const std = @import("std");
+const print = std.debug.print;
+const Io = std.Io;
+const Allocator = std.mem.Allocator;
 const tables = @import("tables.zig");
 const build_options = @import("build_options");
 
@@ -260,7 +263,12 @@ pub fn isSentenceBoundary(input: []const u21, index: usize) bool {
 /// code points, so it does not rescan the cluster for every position.
 pub const Graphemes = struct {
     input: []const u21,
-    index: usize = 0,
+    index: usize,
+
+    /// An iterator over the grapheme clusters of the input.
+    pub fn init(input: []const u21) Graphemes {
+        return .{ .input = input, .index = 0 };
+    }
 
     pub fn next(self: *Graphemes) ?[]const u21 {
         if (self.index >= self.input.len) return null;
@@ -363,7 +371,12 @@ const GraphemeState = struct {
 /// Iterates words, as UAX #29 defines them, not whitespace-separated words.
 pub const Words = struct {
     input: []const u21,
-    index: usize = 0,
+    index: usize,
+
+    /// An iterator over the words of the input.
+    pub fn init(input: []const u21) Words {
+        return .{ .input = input, .index = 0 };
+    }
 
     pub fn next(self: *Words) ?[]const u21 {
         if (self.index >= self.input.len) return null;
@@ -378,7 +391,12 @@ pub const Words = struct {
 /// Iterates sentences.
 pub const Sentences = struct {
     input: []const u21,
-    index: usize = 0,
+    index: usize,
+
+    /// An iterator over the sentences of the input.
+    pub fn init(input: []const u21) Sentences {
+        return .{ .input = input, .index = 0 };
+    }
 
     pub fn next(self: *Sentences) ?[]const u21 {
         if (self.index >= self.input.len) return null;
@@ -391,15 +409,15 @@ pub const Sentences = struct {
 };
 
 pub fn graphemes(input: []const u21) Graphemes {
-    return .{ .input = input };
+    return Graphemes.init(input);
 }
 
 pub fn words(input: []const u21) Words {
-    return .{ .input = input };
+    return Words.init(input);
 }
 
 pub fn sentences(input: []const u21) Sentences {
-    return .{ .input = input };
+    return Sentences.init(input);
 }
 
 fn isGraphemeControl(value: GraphemeBreak) bool {
@@ -642,9 +660,9 @@ fn runBreakTest(name: []const u8, kind: BreakKind) !void {
     if (directory.len == 0) return error.SkipZigTest;
 
     const allocator = testing.allocator;
-    const path = try std.Io.Dir.path.join(allocator, &.{ directory, "auxiliary", name });
+    const path = try Io.Dir.path.join(allocator, &.{ directory, "auxiliary", name });
     defer allocator.free(path);
-    const data = try std.Io.Dir.cwd().readFileAlloc(
+    const data = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         path,
         allocator,
@@ -669,7 +687,7 @@ fn runBreakTest(name: []const u8, kind: BreakKind) !void {
                 .sentence => isSentenceBoundary(parsed.code_points, index),
             };
             if (expected != actual) {
-                std.debug.print(
+                print(
                     "{s}: boundary {d} expected {} got {} in {any}\n",
                     .{ name, index, expected, actual, parsed.code_points },
                 );
@@ -679,7 +697,7 @@ fn runBreakTest(name: []const u8, kind: BreakKind) !void {
     }
 }
 
-fn parseBreakLine(allocator: std.mem.Allocator, text: []const u8) !BreakCase {
+fn parseBreakLine(allocator: Allocator, text: []const u8) !BreakCase {
     var code_points: std.ArrayList(u21) = .empty;
     errdefer code_points.deinit(allocator);
     var boundaries: std.ArrayList(bool) = .empty;

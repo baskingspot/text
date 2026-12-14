@@ -13,6 +13,7 @@
 //! pinned in `build.zig.zon`; nothing in the table is edited by hand.
 
 const std = @import("std");
+const Allocator = std.mem.Allocator;
 const tables = @import("tables.zig");
 
 /// The Unicode release the tables come from, such as `"18.0.0"`.
@@ -217,7 +218,7 @@ pub fn toTitleFull(cp: u21, buf: *[3]u21) []const u21 {
 }
 
 /// The full uppercase mapping of a string. The caller frees the result.
-pub fn upper(allocator: std.mem.Allocator, input: []const u21) ![]u21 {
+pub fn upper(allocator: Allocator, input: []const u21) ![]u21 {
     var out: std.ArrayList(u21) = .empty;
     for (input) |cp| {
         var buf: [3]u21 = undefined;
@@ -228,7 +229,7 @@ pub fn upper(allocator: std.mem.Allocator, input: []const u21) ![]u21 {
 
 /// The full lowercase mapping of a string, including the Final_Sigma rule.
 /// The caller frees the result.
-pub fn lower(allocator: std.mem.Allocator, input: []const u21) ![]u21 {
+pub fn lower(allocator: Allocator, input: []const u21) ![]u21 {
     var out: std.ArrayList(u21) = .empty;
     for (input, 0..) |cp, index| {
         if (findMulti(&tables.final_sigma, cp)) |mapping| {
@@ -245,7 +246,7 @@ pub fn lower(allocator: std.mem.Allocator, input: []const u21) ![]u21 {
 
 /// The full titlecase mapping applied to each code point. Word-aware title
 /// casing belongs to the caller; this does not segment words.
-pub fn title(allocator: std.mem.Allocator, input: []const u21) ![]u21 {
+pub fn title(allocator: Allocator, input: []const u21) ![]u21 {
     var out: std.ArrayList(u21) = .empty;
     for (input) |cp| {
         var buf: [3]u21 = undefined;
@@ -272,7 +273,7 @@ pub fn foldSimple(cp: u21) u21 {
 }
 
 /// The full case folding of a string. The caller frees the result.
-pub fn fold(allocator: std.mem.Allocator, input: []const u21) ![]u21 {
+pub fn fold(allocator: Allocator, input: []const u21) ![]u21 {
     var out: std.ArrayList(u21) = .empty;
     for (input) |cp| {
         var buf: [3]u21 = undefined;

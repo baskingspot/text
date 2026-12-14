@@ -29,6 +29,7 @@ regen:
 [group("lint")]
 lint:
     ziglint
+    baskingspot-lint src
     zig fmt --check src tools bench build.zig build.zig.zon
     nix fmt -- --ci
     oxfmt --check README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md .github .oxfmtrc.jsonc
