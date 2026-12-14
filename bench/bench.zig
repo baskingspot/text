@@ -7,6 +7,7 @@
 //! Output is the testingx benchmark format, so `benchstat` compares runs.
 
 const std = @import("std");
+
 const testingx = @import("testingx");
 const text = @import("text");
 

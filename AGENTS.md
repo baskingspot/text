@@ -49,7 +49,7 @@ files. The release, 18.0.0, is pinned by the URL and archive hash of the
   `extracted/DerivedBidiClass.txt`, `extracted/DerivedBinaryProperties.txt`,
   the three `auxiliary/*BreakProperty.txt` files, and
   `emoji/emoji-data.txt`.
-- The generator output is deterministic, and `just regen` runs `zig fmt` on
+- The generator output is deterministic, and `just regen` formats
   `src/tables.zig` afterward. Two runs on one release produce identical bytes.
 - A UCD update is a user-visible change: name the new release in the
   CHANGELOG under `## [Unreleased]`.
@@ -58,7 +58,9 @@ files. The release, 18.0.0, is pinned by the URL and archive hash of the
 
 - Commit messages are one line, `area: summary`, and every commit is signed. Do not rewrite pushed history.
 - Gate commands on their exit codes, and claim only what you ran.
-- Format with `zig fmt` and lint with `ziglint`. `just fmt` and `just lint` run both. `src/tables.zig` is exempt from ziglint because it is generated; `zig fmt` still checks it.
+- Format with `ziglint fmt` and lint with `ziglint`. `just fmt` and `just lint`
+  run both. `src/tables.zig` is exempt from ziglint because it is generated;
+  `ziglint fmt` still checks it.
 - This repo's GitHub settings come from `baskingspot/.github`, with `just settings`. Do not change them by hand.
 - To graduate the project, follow the `baskingspot-new-repo` skill: logos, a real README, a docs site, and the audit passing.
 

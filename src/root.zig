@@ -10,10 +10,10 @@
 const std = @import("std");
 const testing = std.testing;
 
-pub const unicode = @import("unicode.zig");
+pub const bidi = @import("bidi.zig");
 pub const normalize = @import("normalize.zig");
 pub const segment = @import("segment.zig");
-pub const bidi = @import("bidi.zig");
+pub const unicode = @import("unicode.zig");
 
 test {
     testing.refAllDecls(@This());

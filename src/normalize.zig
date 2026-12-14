@@ -8,8 +8,9 @@
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const tables = @import("tables.zig");
 const build_options = @import("build_options");
+
+const tables = @import("tables.zig");
 
 /// One of the four normalization forms.
 pub const Form = enum {

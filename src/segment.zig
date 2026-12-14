@@ -14,17 +14,18 @@ const std = @import("std");
 const print = std.debug.print;
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const tables = @import("tables.zig");
 const build_options = @import("build_options");
+
+const tables = @import("tables.zig");
 
 /// The Grapheme_Cluster_Break property.
 pub const GraphemeBreak = tables.GraphemeBreak;
-/// The Word_Break property.
-pub const WordBreak = tables.WordBreak;
-/// The Sentence_Break property.
-pub const SentenceBreak = tables.SentenceBreak;
 /// The Indic_Conjunct_Break property.
 pub const InCb = tables.InCb;
+/// The Sentence_Break property.
+pub const SentenceBreak = tables.SentenceBreak;
+/// The Word_Break property.
+pub const WordBreak = tables.WordBreak;
 
 /// The Grapheme_Cluster_Break property of `cp`.
 pub fn graphemeBreak(cp: u21) GraphemeBreak {
@@ -273,7 +274,7 @@ pub const Graphemes = struct {
     pub fn next(self: *Graphemes) ?[]const u21 {
         if (self.index >= self.input.len) return null;
         const start = self.index;
-        var state = GraphemeState.init(self.input[start]);
+        var state: GraphemeState = .init(self.input[start]);
         var end = start + 1;
         while (end < self.input.len) : (end += 1) {
             const data = graphemeData(self.input[end]);

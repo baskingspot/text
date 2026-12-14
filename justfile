@@ -25,12 +25,12 @@ bench *ARGS:
 regen:
     zig build regen -Dregen
 
-[doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, zig fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
+[doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, ziglint fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
 [group("lint")]
 lint:
     ziglint
     baskingspot-lint src
-    zig fmt --check src tools bench build.zig build.zig.zon
+    ziglint fmt --check src tools bench build.zig build.zig.zon
     nix fmt -- --ci
     oxfmt --check README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md .github .oxfmtrc.jsonc
     actionlint
@@ -40,7 +40,7 @@ lint:
 [doc("Format everything lint checks")]
 [group("lint")]
 fmt:
-    zig fmt src tools bench build.zig build.zig.zon
+    ziglint fmt src tools bench build.zig build.zig.zon
     nix fmt
     oxfmt README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md .github .oxfmtrc.jsonc
     just --fmt

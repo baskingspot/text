@@ -12,8 +12,9 @@ const std = @import("std");
 const print = std.debug.print;
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const tables = @import("tables.zig");
 const build_options = @import("build_options");
+
+const tables = @import("tables.zig");
 
 /// The Bidi_Class property.
 pub const Class = tables.BidiClass;

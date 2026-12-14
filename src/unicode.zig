@@ -14,19 +14,17 @@
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
+
 const tables = @import("tables.zig");
-
-/// The Unicode release the tables come from, such as `"18.0.0"`.
-pub const version = tables.version;
-
-/// A Unicode general category, `Lu` through `Cn`.
-pub const Category = tables.Category;
-
-/// A Unicode script, from `Scripts.txt`.
-pub const Script = tables.Script;
 
 /// A Unicode block, from `Blocks.txt`.
 pub const Block = tables.Block;
+/// A Unicode general category, `Lu` through `Cn`.
+pub const Category = tables.Category;
+/// A Unicode script, from `Scripts.txt`.
+pub const Script = tables.Script;
+/// The Unicode release the tables come from, such as `"18.0.0"`.
+pub const version = tables.version;
 
 /// The highest code point, U+10FFFF.
 pub const max_code_point: u21 = 0x10FFFF;
