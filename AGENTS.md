@@ -17,8 +17,10 @@ data until a consumer exists.
 ## Environment
 
 Zig 0.17 only. The flake is the tool contract, from `baskingspot/nix`:
-`nix develop` provides Zig, `ziglint`, and the base tools, and nothing comes
-from the system PATH. The justfile is the command interface: `just test`,
+direnv loads the dev shell from `.envrc`, which provides Zig, `ziglint`, and
+the base tools, and nothing comes from the system PATH. The shell is already
+in it, so run commands directly. For another directory's dev shell, use
+`direnv exec <dir> <command>`. The justfile is the command interface: `just test`,
 `just lint`, `just conformance`, `just bench`, `just ci`, and `just regen`.
 Run `just fmt` before you commit.
 
