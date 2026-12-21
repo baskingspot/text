@@ -180,7 +180,7 @@ fn parseArgs(argv: std.process.Args) ?Args {
 }
 
 fn run(arena: Allocator, io: Io, args: Args) !void {
-    const data = try Inputs.load(arena, io, args.dir);
+    const data: Inputs = try .load(arena, io, args.dir);
 
     var mappings: Mappings = undefined;
     const categories = try parseUnicodeData(arena, data.unicode_data, &mappings);
@@ -1399,7 +1399,7 @@ const Stages = struct {
 fn stagesU8(arena: Allocator, dense: []const u8) !Stages {
     var stage1 = try arena.alloc(u16, 0x1100);
     var stage2: std.ArrayList(u8) = .empty;
-    var seen = std.StringHashMap(u16).init(arena);
+    var seen: std.StringHashMap(u16) = .init(arena);
 
     var block: usize = 0;
     while (block < 0x1100) : (block += 1) {
@@ -1420,7 +1420,7 @@ fn stagesU8(arena: Allocator, dense: []const u8) !Stages {
 fn stagesU16(arena: Allocator, dense: []const u16) !struct { stage1: []u16, stage2: []u16 } {
     var stage1 = try arena.alloc(u16, 0x1100);
     var stage2: std.ArrayList(u16) = .empty;
-    var seen = std.StringHashMap(u16).init(arena);
+    var seen: std.StringHashMap(u16) = .init(arena);
 
     var block: usize = 0;
     while (block < 0x1100) : (block += 1) {

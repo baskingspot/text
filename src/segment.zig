@@ -410,15 +410,15 @@ pub const Sentences = struct {
 };
 
 pub fn graphemes(input: []const u21) Graphemes {
-    return Graphemes.init(input);
+    return .init(input);
 }
 
 pub fn words(input: []const u21) Words {
-    return Words.init(input);
+    return .init(input);
 }
 
 pub fn sentences(input: []const u21) Sentences {
-    return Sentences.init(input);
+    return .init(input);
 }
 
 fn isGraphemeControl(value: GraphemeBreak) bool {
