@@ -12,6 +12,7 @@
         "src/bidi.zig",
         "bench/bench.zig",
         "test/root.zig",
+        "test/bidi.zig",
         "test/conformance.zig",
         "test/generate.zig",
         "test/normalize.zig",

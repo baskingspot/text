@@ -536,7 +536,7 @@ fn propagateToMarks(
     direction: Class,
 ) void {
     var index = from + 1;
-    while (index < types.len and chars[sequence[index]].class == .NSM) : (index += 1) {
+    while (index < types.len and chars[sequence[index]].original == .NSM) : (index += 1) {
         types[index] = direction;
     }
 }
