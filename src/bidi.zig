@@ -45,17 +45,19 @@ pub const Resolved = struct {
     }
 };
 
-const Char = struct {
-    cp: u21,
-    class: Class,
-    original: Class,
-    level: u8,
-    index: usize,
-};
+/// BD2: the deepest explicit embedding level.
+const max_depth = 125;
 
-const Run = struct {
-    start: usize,
-    end: usize,
+/// A character that rule X9 keeps.
+const Char = struct {
+    /// Its position in the input.
+    index: usize,
+    /// Its Bidi_Class.
+    original: Class,
+    /// The class after an override.
+    class: Class,
+    /// The explicit embedding level.
+    level: u8,
 };
 
 /// The Bidi_Class property of `cp`.
@@ -77,13 +79,18 @@ pub fn mirror(cp: u21) ?u21 {
 
 /// The paragraph level rules P2 and P3 would pick for `input`.
 pub fn paragraphLevel(input: []const u21) u8 {
+    return firstStrongLevel(input, .paragraph);
+}
+
+/// P2 and P3 for a paragraph, or for the text after an FSI up to its PDI.
+fn firstStrongLevel(input: []const u21, scope: enum { paragraph, isolate }) u8 {
     var isolate_depth: usize = 0;
     for (input) |cp| {
         switch (class(cp)) {
             .LRI, .RLI, .FSI => isolate_depth += 1,
             .PDI => if (isolate_depth > 0) {
                 isolate_depth -= 1;
-            },
+            } else if (scope == .isolate) return 0,
             .L => if (isolate_depth == 0) return 0,
             .R, .AL => if (isolate_depth == 0) return 1,
             else => {},
@@ -92,7 +99,9 @@ pub fn paragraphLevel(input: []const u21) u8 {
     return 0;
 }
 
-/// Resolve one paragraph. The caller frees the result with `deinit`.
+/// Resolve one paragraph. Splitting text into paragraphs (rule P1) is up to the
+/// caller, so a paragraph separator belongs at the end of `input`. The caller
+/// frees the result with `deinit`.
 pub fn resolve(
     allocator: Allocator,
     input: []const u21,
@@ -106,133 +115,19 @@ pub fn resolve(
 
     const levels = try allocator.alloc(u8, input.len);
     errdefer allocator.free(levels);
-    const effective = try allocator.alloc(Class, input.len);
-    defer allocator.free(effective);
 
-    // X1-X8: explicit levels, overrides, and isolates.
-    const StackEntry = struct { level: u8, isolate: bool, override: ?Class };
-    var stack: [126]StackEntry = undefined;
-    stack[0] = .{ .level = paragraph_level, .isolate = false, .override = null };
-    var stack_top: usize = 0;
-    var current_level = paragraph_level;
-    var overflow_isolate: u32 = 0;
-    var overflow_embedding: u32 = 0;
-    var valid_isolate: u32 = 0;
-    var override: ?Class = null;
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const scratch = arena.allocator();
 
-    for (input, 0..) |cp, index| {
-        const c = class(cp);
-        // X5a, X5b, and X6: the override applies to everything but B and the
-        // characters X9 removes. A PDI takes the override outside its isolate,
-        // so its case below sets it.
-        effective[index] = switch (c) {
-            .B, .BN, .LRE, .RLE, .LRO, .RLO, .PDF => c,
-            else => override orelse c,
-        };
-        switch (c) {
-            .RLE, .LRE, .RLO, .LRO => {
-                levels[index] = current_level;
-                if (stack_top < 125 and overflow_isolate == 0 and overflow_embedding == 0) {
-                    const new_level = nextLevel(current_level, c == .RLE or c == .RLO);
-                    if (new_level <= 125) {
-                        stack_top += 1;
-                        stack[stack_top] = .{
-                            .level = new_level,
-                            .isolate = false,
-                            .override = if (c == .RLO) .R else if (c == .LRO) .L else null,
-                        };
-                        current_level = new_level;
-                        override = stack[stack_top].override;
-                    } else if (overflow_isolate == 0) {
-                        overflow_embedding += 1;
-                    }
-                } else if (overflow_isolate == 0) {
-                    overflow_embedding += 1;
-                }
-            },
-            .RLI, .LRI, .FSI => {
-                levels[index] = current_level;
-                if (stack_top < 125 and overflow_isolate == 0 and overflow_embedding == 0) {
-                    const rtl = switch (c) {
-                        .RLI => true,
-                        .LRI => false,
-                        else => isolateIsRtl(input, index),
-                    };
-                    const new_level = nextLevel(current_level, rtl);
-                    if (new_level <= 125) {
-                        stack_top += 1;
-                        stack[stack_top] = .{
-                            .level = new_level,
-                            .isolate = true,
-                            .override = null,
-                        };
-                        current_level = new_level;
-                        override = null;
-                        valid_isolate += 1;
-                    } else {
-                        overflow_isolate += 1;
-                    }
-                } else {
-                    overflow_isolate += 1;
-                }
-            },
-            .PDI => {
-                if (overflow_isolate > 0) {
-                    overflow_isolate -= 1;
-                } else if (valid_isolate > 0) {
-                    overflow_embedding = 0;
-                    while (stack_top > 0 and !stack[stack_top].isolate) stack_top -= 1;
-                    if (stack_top > 0) stack_top -= 1;
-                    current_level = stack[stack_top].level;
-                    override = stack[stack_top].override;
-                    valid_isolate -= 1;
-                }
-                levels[index] = current_level;
-                effective[index] = override orelse c;
-            },
-            .PDF => {
-                levels[index] = current_level;
-                if (overflow_isolate > 0) {
-                    // An overflow isolate swallows the PDF.
-                } else if (overflow_embedding > 0) {
-                    overflow_embedding -= 1;
-                } else if (stack_top > 0 and !stack[stack_top].isolate) {
-                    stack_top -= 1;
-                    current_level = stack[stack_top].level;
-                    override = stack[stack_top].override;
-                }
-            },
-            .B => {
-                levels[index] = paragraph_level;
-                stack_top = 0;
-                current_level = paragraph_level;
-                override = null;
-                overflow_isolate = 0;
-                overflow_embedding = 0;
-                valid_isolate = 0;
-            },
-            else => levels[index] = current_level,
-        }
-    }
+    const buffer = try scratch.alloc(Char, input.len);
+    const chars = resolveExplicit(input, paragraph_level, levels, buffer);
+    try resolveSequences(scratch, input, chars, paragraph_level, levels);
+    resetWhitespaceLevels(chars, paragraph_level, levels);
 
-    // X9: remove the explicit formatting characters from the sequence. Keep
-    // their levels for the result, but not for the rules below.
-    var kept: std.ArrayList(Char) = .empty;
-    defer kept.deinit(allocator);
-    for (input, 0..) |cp, index| {
-        const c = class(cp);
-        if (isRemoved(c)) continue;
-        try kept.append(allocator, .{
-            .cp = cp,
-            .class = effective[index],
-            .original = c,
-            .level = levels[index],
-            .index = index,
-        });
-    }
-
-    const order = try resolveSequence(allocator, kept.items, levels, paragraph_level);
-    errdefer allocator.free(order);
+    const order = try allocator.alloc(usize, chars.len);
+    for (order, chars) |*entry, char| entry.* = char.index;
+    reorder(order, levels);
 
     return .{
         .paragraph_level = paragraph_level,
@@ -241,150 +136,176 @@ pub fn resolve(
     };
 }
 
-fn resolveSequence(
-    allocator: Allocator,
-    chars: []const Char,
+/// X1-X9: writes the explicit level of every character to `levels`, and
+/// returns the characters that X9 keeps, stored in `buffer`.
+fn resolveExplicit(
+    input: []const u21,
+    paragraph_level: u8,
     levels: []u8,
-    paragraph_level: u8,
-) ![]usize {
-    if (chars.len == 0) return allocator.alloc(usize, 0);
+    buffer: []Char,
+) []const Char {
+    const Status = struct { level: u8, override: ?Class = null, isolate: bool = false };
+    // Levels only grow up the stack, so `max_depth` bounds its height.
+    var stack_buffer: [max_depth + 1]Status = undefined;
+    var stack: std.ArrayList(Status) = .initBuffer(&stack_buffer);
+    stack.appendAssumeCapacity(.{ .level = paragraph_level });
+    var overflow_isolates: usize = 0;
+    var overflow_embeddings: usize = 0;
+    var valid_isolates: usize = 0;
 
-    const matching_pdi = try allocator.alloc(?usize, chars.len);
-    defer allocator.free(matching_pdi);
-    @memset(matching_pdi, null);
-    try matchIsolates(allocator, chars, matching_pdi);
-
-    const runs = try collectRuns(allocator, chars);
-    defer allocator.free(runs);
-
-    const run_of = try allocator.alloc(usize, chars.len);
-    defer allocator.free(run_of);
-    for (runs, 0..) |run, index| {
-        for (run.start..run.end) |position| run_of[position] = index;
-    }
-
-    const next_run = try allocator.alloc(?usize, runs.len);
-    defer allocator.free(next_run);
-    @memset(next_run, null);
-    const has_previous = try allocator.alloc(bool, runs.len);
-    defer allocator.free(has_previous);
-    @memset(has_previous, false);
-
-    for (runs, 0..) |run, index| {
-        const last = run.end - 1;
-        if (!isIsolateInitiator(chars[last].original)) continue;
-        const pdi = matching_pdi[last] orelse continue;
-        const target = run_of[pdi];
-        next_run[index] = target;
-        has_previous[target] = true;
-    }
-
-    const final_levels = try allocator.alloc(u8, chars.len);
-    defer allocator.free(final_levels);
-    for (chars, 0..) |char, index| final_levels[index] = char.level;
-
-    var sequence: std.ArrayList(usize) = .empty;
-    defer sequence.deinit(allocator);
-
-    for (runs, 0..) |_, run_index| {
-        if (has_previous[run_index]) continue;
-        sequence.clearRetainingCapacity();
-        var current: ?usize = run_index;
-        while (current) |index| {
-            const run = runs[index];
-            for (run.start..run.end) |position| {
-                try sequence.append(allocator, position);
-            }
-            current = next_run[index];
+    var chars: std.ArrayList(Char) = .initBuffer(buffer);
+    for (input, levels, 0..) |cp, *level, index| {
+        const original = class(cp);
+        switch (original) {
+            // X6a. A PDI belongs to the text around its isolate.
+            .PDI => if (overflow_isolates > 0) {
+                overflow_isolates -= 1;
+            } else if (valid_isolates > 0) {
+                overflow_embeddings = 0;
+                while (!stack.pop().?.isolate) {}
+                valid_isolates -= 1;
+            },
+            // X8.
+            .B => {
+                stack.shrinkRetainingCapacity(1);
+                overflow_isolates = 0;
+                overflow_embeddings = 0;
+                valid_isolates = 0;
+            },
+            else => {},
         }
-        const last = sequence.items[sequence.items.len - 1];
-        const unmatched_isolate = isIsolateInitiator(chars[last].original) and
-            matching_pdi[last] == null;
-        try processSequence(
-            allocator,
-            chars,
-            sequence.items,
-            final_levels,
-            paragraph_level,
-            unmatched_isolate,
-        );
+
+        const status = stack.getLast();
+        level.* = status.level;
+        if (!isRemoved(original)) chars.appendAssumeCapacity(.{
+            .index = index,
+            .original = original,
+            .class = status.override orelse original,
+            .level = status.level,
+        });
+
+        switch (original) {
+            // X2-X5c.
+            .RLE, .LRE, .RLO, .LRO, .RLI, .LRI, .FSI => {
+                const isolate = isIsolateInitiator(original);
+                const overflowed = overflow_isolates > 0 or overflow_embeddings > 0;
+                const rtl = switch (original) {
+                    .RLE, .RLO, .RLI => true,
+                    .FSI => !overflowed and firstStrongLevel(input[index + 1 ..], .isolate) == 1,
+                    else => false,
+                };
+                // The next odd level, or the next even one.
+                const next = if (rtl) (status.level + 1) | 1 else (status.level + 2) & ~@as(u8, 1);
+                if (!overflowed and next <= max_depth) {
+                    stack.appendAssumeCapacity(.{
+                        .level = next,
+                        .override = switch (original) {
+                            .RLO => .R,
+                            .LRO => .L,
+                            else => null,
+                        },
+                        .isolate = isolate,
+                    });
+                    if (isolate) valid_isolates += 1;
+                } else if (isolate) {
+                    overflow_isolates += 1;
+                } else if (overflow_isolates == 0) {
+                    overflow_embeddings += 1;
+                }
+            },
+            // X7.
+            .PDF => if (overflow_isolates > 0) {
+                // The PDF is inside an isolate that has no status.
+            } else if (overflow_embeddings > 0) {
+                overflow_embeddings -= 1;
+            } else if (stack.items.len > 1 and !status.isolate) {
+                _ = stack.pop();
+            },
+            else => {},
+        }
     }
-
-    // L1: reset separators and trailing whitespace to the paragraph level.
-    resetWhitespaceLevels(chars, final_levels, paragraph_level);
-
-    // L2: reorder from the highest level down to the lowest odd level.
-    const order = try allocator.alloc(usize, chars.len);
-    errdefer allocator.free(order);
-    for (order, 0..) |*entry, index| entry.* = index;
-    reorder(order, final_levels);
-    for (order) |*entry| entry.* = chars[entry.*].index;
-
-    for (chars, 0..) |char, index| levels[char.index] = final_levels[index];
-    return order;
+    return chars.items;
 }
 
-fn matchIsolates(
-    allocator: Allocator,
+/// X10: finds the isolating run sequences of BD13 and applies W1-I2 to each.
+fn resolveSequences(
+    scratch: Allocator,
+    input: []const u21,
     chars: []const Char,
-    matching_pdi: []?usize,
+    paragraph_level: u8,
+    levels: []u8,
 ) !void {
-    var stack: std.ArrayList(usize) = .empty;
-    defer stack.deinit(allocator);
+    // The rules can change nothing when every direction is left-to-right.
+    for (chars) |char| {
+        if (char.level % 2 == 1) break;
+        switch (char.class) {
+            .R, .AL, .AN => break,
+            else => {},
+        }
+    } else return;
+
+    // The character that follows each one in its sequence, or `chars.len`.
+    const next = try scratch.alloc(usize, chars.len);
+    @memset(next, chars.len);
+    const continues = try scratch.alloc(bool, chars.len);
+    @memset(continues, false);
+
+    // BD9: the isolate initiators that wait for a PDI.
+    var initiators: std.ArrayList(usize) = .empty;
     for (chars, 0..) |char, index| {
-        if (isIsolateInitiator(char.original)) {
-            try stack.append(allocator, index);
-        } else if (char.original == .PDI) {
-            if (stack.pop()) |initiator| matching_pdi[initiator] = index;
+        if (index > 0 and chars[index - 1].level == char.level) {
+            next[index - 1] = index;
+            continues[index] = true;
+        }
+        switch (char.original) {
+            .LRI, .RLI, .FSI => try initiators.append(scratch, index),
+            .PDI => if (initiators.pop()) |initiator| {
+                // An isolate with no text or no level of its own is in one
+                // level run with its PDI.
+                if (next[initiator] == chars.len) {
+                    next[initiator] = index;
+                    continues[index] = true;
+                }
+            },
+            .B => initiators.clearRetainingCapacity(),
+            else => {},
         }
     }
-}
 
-fn collectRuns(allocator: Allocator, chars: []const Char) ![]Run {
-    var runs: std.ArrayList(Run) = .empty;
-    defer runs.deinit(allocator);
-    var start: usize = 0;
-    while (start < chars.len) {
-        var end = start + 1;
-        while (end < chars.len and chars[end].level == chars[start].level) : (end += 1) {}
-        try runs.append(allocator, .{ .start = start, .end = end });
-        start = end;
+    var sequence: std.ArrayList(usize) = try .initCapacity(scratch, chars.len);
+    const types_buffer = try scratch.alloc(Class, chars.len);
+    var pairs: std.ArrayList(BracketPair) = .empty;
+    for (0..chars.len) |first| {
+        if (continues[first]) continue;
+        sequence.clearRetainingCapacity();
+        var last = first;
+        sequence.appendAssumeCapacity(first);
+        while (next[last] != chars.len) {
+            last = next[last];
+            sequence.appendAssumeCapacity(last);
+        }
+
+        const level = chars[first].level;
+        const before = if (first == 0) paragraph_level else chars[first - 1].level;
+        // An initiator that ends its sequence has no PDI.
+        const after = if (last + 1 == chars.len or isIsolateInitiator(chars[last].original))
+            paragraph_level
+        else
+            chars[last + 1].level;
+        const sos = directionOf(@max(level, before));
+        const eos = directionOf(@max(level, after));
+
+        const types = types_buffer[0..sequence.items.len];
+        for (sequence.items, types) |position, *value| value.* = chars[position].class;
+
+        resolveWeak(types, sos, eos);
+        try findBracketPairs(scratch, types, input, chars, sequence.items, &pairs);
+        resolveBrackets(types, chars, sequence.items, pairs.items, sos, directionOf(level));
+        resolveNeutrals(types, sos, eos, directionOf(level));
+        for (sequence.items, types) |position, value| {
+            levels[chars[position].index] = implicitLevel(level, value);
+        }
     }
-    return runs.toOwnedSlice(allocator);
-}
-
-fn processSequence(
-    allocator: Allocator,
-    chars: []const Char,
-    sequence: []const usize,
-    final_levels: []u8,
-    paragraph_level: u8,
-    unmatched_isolate: bool,
-) !void {
-    if (sequence.len == 0) return;
-
-    const level = chars[sequence[0]].level;
-    const first = sequence[0];
-    const last = sequence[sequence.len - 1];
-    const before_level = if (first == 0)
-        paragraph_level
-    else
-        chars[first - 1].level;
-    const after_level = if (unmatched_isolate or last + 1 == chars.len)
-        paragraph_level
-    else
-        chars[last + 1].level;
-    const sos = typeForLevel(@max(level, before_level));
-    const eos = typeForLevel(@max(level, after_level));
-
-    const types = try allocator.alloc(Class, sequence.len);
-    defer allocator.free(types);
-    for (sequence, types) |position, *value| value.* = chars[position].class;
-
-    resolveWeak(types, sos, eos);
-    try resolveBrackets(allocator, types, chars, sequence, sos, level);
-    resolveNeutrals(types, sos, eos, level);
-    resolveImplicit(types, chars, sequence, level, final_levels);
 }
 
 fn resolveWeak(types: []Class, sos: Class, eos: Class) void {
@@ -467,241 +388,165 @@ fn resolveWeak(types: []Class, sos: Class, eos: Class) void {
 const BracketPair = struct {
     open: usize,
     close: usize,
+
+    fn lessThan(_: void, a: BracketPair, b: BracketPair) bool {
+        return a.open < b.open;
+    }
 };
 
-fn resolveBrackets(
-    allocator: Allocator,
-    types: []Class,
+/// BD16: the bracket pairs of a sequence, in the order of their opening
+/// brackets.
+fn findBracketPairs(
+    scratch: Allocator,
+    types: []const Class,
+    input: []const u21,
     chars: []const Char,
     sequence: []const usize,
-    sos: Class,
-    level: u8,
+    pairs: *std.ArrayList(BracketPair),
 ) !void {
-    // BD16. Pairs are named by their closing bracket.
+    pairs.clearRetainingCapacity();
+    // Pairs are named by their closing bracket.
     const Open = struct { index: usize, closing: u21 };
     var buffer: [63]Open = undefined;
     var stack: std.ArrayList(Open) = .initBuffer(&buffer);
-    var pairs: std.ArrayList(BracketPair) = .empty;
-    defer pairs.deinit(allocator);
 
-    for (sequence, 0..) |position, index| {
-        if (types[index] != .ON) continue;
-        const cp = chars[position].cp;
+    for (sequence, types, 0..) |position, value, index| {
+        if (value != .ON) continue;
+        const cp = input[chars[position].index];
         if (table.find(2, &tables.opening_brackets, cp)) |row| {
-            // With no room left the whole sequence has no pairs.
-            stack.appendBounded(.{ .index = index, .closing = row[1] }) catch return;
+            stack.appendBounded(.{ .index = index, .closing = row[1] }) catch {
+                // With no room left the whole sequence has no pairs.
+                pairs.clearRetainingCapacity();
+                return;
+            };
         } else if (table.find(2, &tables.closing_brackets, cp)) |row| {
             var depth = stack.items.len;
             while (depth > 0) {
                 depth -= 1;
-                if (stack.items[depth].closing != row[1]) continue;
-                const open = stack.items[depth].index;
-                try pairs.append(allocator, .{ .open = open, .close = index });
+                const open = stack.items[depth];
+                if (open.closing != row[1]) continue;
+                try pairs.append(scratch, .{ .open = open.index, .close = index });
                 stack.shrinkRetainingCapacity(depth);
                 break;
             }
         }
     }
-
-    std.mem.sort(BracketPair, pairs.items, {}, lessBracketPair);
-
-    const embedding: Class = if (level % 2 == 0) .L else .R;
-    const opposite: Class = if (embedding == .L) .R else .L;
-
-    for (pairs.items) |pair| {
-        // N0: inspect the enclosed strong types first. With none enclosed,
-        // leave the brackets alone; N1 and N2 resolve them individually.
-        const inside = classifyInside(types, pair.open, pair.close, embedding);
-        if (inside == null) continue;
-
-        const direction = if (inside.? == embedding)
-            embedding
-        else if (strongBefore(types, pair.open, sos) == opposite)
-            opposite
-        else
-            embedding;
-
-        types[pair.open] = direction;
-        types[pair.close] = direction;
-        propagateToMarks(types, chars, sequence, pair.open, direction);
-        propagateToMarks(types, chars, sequence, pair.close, direction);
-    }
+    std.mem.sort(BracketPair, pairs.items, {}, BracketPair.lessThan);
 }
 
-fn propagateToMarks(
+/// N0.
+fn resolveBrackets(
     types: []Class,
     chars: []const Char,
     sequence: []const usize,
-    from: usize,
-    direction: Class,
+    pairs: []const BracketPair,
+    sos: Class,
+    embedding: Class,
 ) void {
-    var index = from + 1;
-    while (index < types.len and chars[sequence[index]].original == .NSM) : (index += 1) {
-        types[index] = direction;
-    }
-}
+    for (pairs) |pair| {
+        // Without a strong type inside, N1 and N2 resolve the brackets.
+        var direction = for (types[pair.open + 1 .. pair.close]) |value| {
+            if (strongType(value) == embedding) break embedding;
+        } else for (types[pair.open + 1 .. pair.close]) |value| {
+            if (strongType(value)) |opposite| break opposite;
+        } else continue;
+        if (direction != embedding) {
+            // The opposite direction needs the same direction before the pair.
+            var index = pair.open;
+            const before = while (index > 0) {
+                index -= 1;
+                if (strongType(types[index])) |strong| break strong;
+            } else sos;
+            if (before != direction) direction = embedding;
+        }
 
-fn lessBracketPair(_: void, a: BracketPair, b: BracketPair) bool {
-    return a.open < b.open;
-}
-
-fn strongBefore(types: []const Class, index: usize, sos: Class) Class {
-    var position = index;
-    while (position > 0) {
-        position -= 1;
-        switch (types[position]) {
-            .L => return .L,
-            .R, .EN, .AN => return .R,
-            else => {},
+        for ([_]usize{ pair.open, pair.close }) |bracket| {
+            types[bracket] = direction;
+            // The marks on a bracket follow it, by their class before W1 and
+            // before any override.
+            var index = bracket + 1;
+            while (index < types.len and chars[sequence[index]].original == .NSM) : (index += 1) {
+                types[index] = direction;
+            }
         }
     }
-    return sos;
 }
 
-/// The strong type enclosed by a bracket pair. The embedding direction wins
-/// when both directions appear, the opposite direction is returned when that
-/// is the only strong type, and null means the pair encloses no strong type.
-fn classifyInside(types: []const Class, open: usize, close: usize, embedding: Class) ?Class {
-    const opposite: Class = if (embedding == .L) .R else .L;
-    var found = false;
-    var position = open + 1;
-    while (position < close) : (position += 1) {
-        const value = switch (types[position]) {
-            .L => Class.L,
-            .R, .EN, .AN => Class.R,
-            else => continue,
-        };
-        if (value == embedding) return embedding;
-        found = true;
-    }
-    return if (found) opposite else null;
-}
-
-fn resolveNeutrals(types: []Class, sos: Class, eos: Class, level: u8) void {
-    const embedding: Class = if (level % 2 == 0) .L else .R;
+/// N1 and N2: a run of neutrals takes the direction on both of its sides, or
+/// the embedding direction when they differ.
+fn resolveNeutrals(types: []Class, sos: Class, eos: Class, embedding: Class) void {
+    var before = sos;
     var index: usize = 0;
     while (index < types.len) {
-        if (!isNeutral(types[index])) {
+        if (strongType(types[index])) |strong| {
+            before = strong;
             index += 1;
             continue;
         }
-        var end = index;
-        while (end < types.len and isNeutral(types[end])) : (end += 1) {}
-
-        const before = if (index == 0) sos else strongForNeutral(types[index - 1]);
-        const after = if (end == types.len) eos else strongForNeutral(types[end]);
-        const direction = if (before == after) before else embedding;
-        for (types[index..end]) |*value| value.* = direction;
-        index = end;
+        const start = index;
+        const after = while (index < types.len) : (index += 1) {
+            if (strongType(types[index])) |strong| break strong;
+        } else eos;
+        @memset(types[start..index], if (before == after) before else embedding);
     }
 }
 
-fn strongForNeutral(value: Class) Class {
+/// The direction a type counts as in N0 and N1, after the weak rules. A
+/// number counts as R, and a neutral has none.
+fn strongType(value: Class) ?Class {
     return switch (value) {
         .L => .L,
         .R, .EN, .AN => .R,
-        else => .ON,
+        else => null,
     };
 }
 
-fn resolveImplicit(
-    types: []const Class,
-    chars: []const Char,
-    sequence: []const usize,
-    level: u8,
-    final_levels: []u8,
-) void {
-    for (types, sequence) |value, position| {
-        var resolved = chars[position].level;
-        if (level % 2 == 0) {
-            switch (value) {
-                .R => resolved += 1,
-                .EN, .AN => resolved += 2,
-                else => {},
-            }
-        } else {
-            switch (value) {
-                .L, .EN, .AN => resolved += 1,
-                else => {},
-            }
+/// I1 and I2.
+fn implicitLevel(level: u8, value: Class) u8 {
+    if (level % 2 == 1) return if (value == .R) level else level + 1;
+    return switch (value) {
+        .R => level + 1,
+        .EN, .AN => level + 2,
+        else => level,
+    };
+}
+
+/// L1: separators, and the white space before them or at the end, take the
+/// paragraph level.
+fn resetWhitespaceLevels(chars: []const Char, paragraph_level: u8, levels: []u8) void {
+    var reset = true;
+    var index = chars.len;
+    while (index > 0) {
+        index -= 1;
+        switch (chars[index].original) {
+            .B, .S => reset = true,
+            .WS, .LRI, .RLI, .FSI, .PDI => {},
+            else => reset = false,
         }
-        final_levels[position] = resolved;
+        if (reset) levels[chars[index].index] = paragraph_level;
     }
 }
 
-fn resetWhitespaceLevels(
-    chars: []const Char,
-    final_levels: []u8,
-    paragraph_level: u8,
-) void {
-    for (chars, 0..) |char, index| {
-        if (char.original != .B and char.original != .S) continue;
-        final_levels[index] = paragraph_level;
-        var previous = index;
-        while (previous > 0 and isLineWhitespace(chars[previous - 1].original)) {
-            previous -= 1;
-            final_levels[previous] = paragraph_level;
-        }
-    }
-
-    var trailing = chars.len;
-    while (trailing > 0 and isLineWhitespace(chars[trailing - 1].original)) {
-        trailing -= 1;
-        final_levels[trailing] = paragraph_level;
-    }
-}
-
+/// L2. It stops at the lowest odd level, but the passes between that and
+/// level 1 reverse the whole line an even number of times.
 fn reorder(order: []usize, levels: []const u8) void {
-    if (order.len == 0) return;
-    var highest: u8 = 0;
-    var lowest: u8 = 255;
-    for (levels) |level| {
-        highest = @max(highest, level);
-        lowest = @min(lowest, level);
-    }
-    const lowest_odd = if (lowest % 2 == 0) lowest + 1 else lowest;
+    var level: u8 = 0;
+    for (order) |position| level = @max(level, levels[position]);
 
-    var level = highest;
-    while (level >= lowest_odd and level > 0) : (level -= 1) {
+    while (level > 0) : (level -= 1) {
         var index: usize = 0;
         while (index < order.len) {
-            if (levels[order[index]] < level) {
-                index += 1;
-                continue;
-            }
-            var end = index;
-            while (end < order.len and levels[order[end]] >= level) : (end += 1) {}
-            std.mem.reverse(usize, order[index..end]);
-            index = end;
+            const start = index;
+            while (index < order.len and levels[order[index]] >= level) index += 1;
+            std.mem.reverse(usize, order[start..index]);
+            if (index < order.len) index += 1;
         }
     }
 }
 
-fn nextLevel(level: u8, rtl: bool) u8 {
-    if (rtl) return if (level % 2 == 1) level + 2 else level + 1;
-    return if (level % 2 == 0) level + 2 else level + 1;
-}
-
-fn typeForLevel(level: u8) Class {
+/// The direction of a level, which X10 gives to `sos` and `eos`.
+fn directionOf(level: u8) Class {
     return if (level % 2 == 0) .L else .R;
-}
-
-fn isolateIsRtl(input: []const u21, fsi_index: usize) bool {
-    var depth: usize = 1;
-    var index = fsi_index + 1;
-    while (index < input.len) : (index += 1) {
-        switch (class(input[index])) {
-            .LRI, .RLI, .FSI => depth += 1,
-            .PDI => {
-                depth -= 1;
-                if (depth == 0) return false;
-            },
-            .L => if (depth == 1) return false,
-            .R, .AL => if (depth == 1) return true,
-            else => {},
-        }
-    }
-    return false;
 }
 
 fn isRemoved(value: Class) bool {
@@ -712,19 +557,8 @@ fn isRemoved(value: Class) bool {
 }
 
 fn isIsolateInitiator(value: Class) bool {
-    return value == .LRI or value == .RLI or value == .FSI;
-}
-
-fn isNeutral(value: Class) bool {
     return switch (value) {
-        .B, .S, .WS, .ON, .LRI, .RLI, .FSI, .PDI => true,
-        else => false,
-    };
-}
-
-fn isLineWhitespace(value: Class) bool {
-    return switch (value) {
-        .WS, .B, .S, .LRI, .RLI, .FSI, .PDI => true,
+        .LRI, .RLI, .FSI => true,
         else => false,
     };
 }
