@@ -29,7 +29,7 @@ pub fn normalize(
     form: Form,
     input: []const u21,
 ) ![]u21 {
-    var out: std.ArrayList(u21) = .empty;
+    var out: std.ArrayList(u21) = try .initCapacity(allocator, input.len);
     errdefer out.deinit(allocator);
 
     const compatibility = form == .nfkc or form == .nfkd;
@@ -101,22 +101,20 @@ fn decomposeInto(
     }
 }
 
-/// Stable insertion sort by combining class, one starter-delimited segment at
-/// a time. A starter (class 0) never moves.
+/// Sort each run of marks by combining class. The sort is stable, and a starter
+/// (class 0) never moves.
 fn canonicalOrder(items: []u21) void {
-    var index: usize = 1;
+    var index: usize = 0;
     while (index < items.len) : (index += 1) {
-        const ccc = combiningClass(items[index]);
-        if (ccc == 0) continue;
-
-        var position = index;
-        while (position > 0) {
-            const previous = combiningClass(items[position - 1]);
-            if (previous <= ccc) break;
-            std.mem.swap(u21, &items[position - 1], &items[position]);
-            position -= 1;
-        }
+        if (combiningClass(items[index]) == 0) continue;
+        const start = index;
+        while (index < items.len and combiningClass(items[index]) != 0) index += 1;
+        std.mem.sort(u21, items[start..index], {}, lessCombiningClass);
     }
+}
+
+fn lessCombiningClass(_: void, a: u21, b: u21) bool {
+    return combiningClass(a) < combiningClass(b);
 }
 
 /// Compose `items` in place and return the new length. Hangul syllables are
@@ -171,8 +169,12 @@ fn composePair(first: u21, second: u21) ?u21 {
         return first + (second - hangul.t_base);
     }
 
-    const row = table.find(3, &tables.compositions, &.{ first, second }) orelse return null;
-    return row[2];
+    const index = tables.composition.get(second);
+    if (index == 0) return null;
+    const count, _ = tables.compositions[index];
+    const rows = tables.compositions[index + 1 ..][0..count];
+    const row = table.find(2, rows, first) orelse return null;
+    return row[1];
 }
 
 const testing = std.testing;

@@ -4,8 +4,6 @@
 //! pick a leaf in that row, and the low bits pick a value in the leaf. Most
 //! rows and leaves repeat, so the generator stores each distinct one once.
 
-const std = @import("std");
-
 /// The keys one leaf covers.
 pub const leaf_len = 16;
 /// The leaves one row of `mid` covers.
@@ -34,20 +32,13 @@ pub fn Table(comptime Value: type) type {
 }
 
 /// The row of a sparse table that starts with `key`. The rows ascend.
-pub fn find(
-    comptime len: usize,
-    rows: []const [len]u21,
-    key: []const u21,
-) ?*const [len]u21 {
+pub fn find(comptime len: usize, rows: []const [len]u21, key: u21) ?*const [len]u21 {
     var low: usize = 0;
     var high = rows.len;
     while (low < high) {
         const mid = low + (high - low) / 2;
-        switch (std.mem.order(u21, key, rows[mid][0..key.len])) {
-            .lt => high = mid,
-            .gt => low = mid + 1,
-            .eq => return &rows[mid],
-        }
+        if (key == rows[mid][0]) return &rows[mid];
+        if (key < rows[mid][0]) high = mid else low = mid + 1;
     }
     return null;
 }

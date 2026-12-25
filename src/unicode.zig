@@ -267,7 +267,7 @@ fn mapSimple(deltas: anytype, cp: u21) u21 {
 }
 
 fn mapFull(full: []const [4]u21, deltas: anytype, cp: u21, buf: *[3]u21) []const u21 {
-    if (table.find(4, full, &.{cp})) |row| {
+    if (table.find(4, full, cp)) |row| {
         buf.* = row[1..].*;
         return buf[0 .. std.mem.findScalar(u21, buf, 0) orelse buf.len];
     }

@@ -771,15 +771,42 @@ fn writeCompositions(
     decompositions: []const Decomposition,
     exclusions: []const bool,
 ) !void {
+    // Second code point, first, composite: sorting groups them by the second.
     var compositions: std.ArrayList([3]u21) = .empty;
     for (decompositions) |entry| {
         if (entry.compatibility or exclusions[entry.cp]) continue;
         if (entry.to.len != 2) return error.BadDecomposition;
-        try compositions.append(arena, .{ entry.to[0], entry.to[1], entry.cp });
+        try compositions.append(arena, .{ entry.to[1], entry.to[0], entry.cp });
     }
     std.mem.sort([3]u21, compositions.items, {}, lessRow(3));
-    try w.writeAll("\n/// Two code points, ascending, and their primary composite.");
-    try writeRows(w, "compositions", 3, compositions.items);
+
+    const values = try arena.alloc(u16, code_points);
+    @memset(values, 0);
+    var rows: std.ArrayList([2]u21) = .empty;
+    try rows.append(arena, .{ 0, 0 });
+    var header: usize = 0;
+    for (compositions.items) |entry| {
+        const second, const first, const composite = entry;
+        if (values[second] == 0) {
+            header = rows.items.len;
+            values[second] = @intCast(header);
+            try rows.append(arena, .{ 0, 0 });
+        }
+        rows.items[header][0] += 1;
+        try rows.append(arena, .{ first, composite });
+    }
+    try w.writeAll(
+        \\
+        \\/// The key is the second code point of a pair. The value is an index into
+        \\/// `compositions`, or 0 when nothing composes with it.
+    );
+    try writeTable(u16, arena, w, "composition", values);
+    try w.writeAll(
+        \\
+        \\/// For each second code point, a header with the number of rows after it.
+        \\/// Each of those is a first code point, ascending, and the composite.
+    );
+    try writeRows(w, "compositions", 2, rows.items);
 }
 
 fn writeBrackets(

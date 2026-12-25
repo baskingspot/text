@@ -71,7 +71,7 @@ pub fn isMirrored(cp: u21) bool {
 
 /// The mirrored glyph for `cp`, when `BidiMirroring.txt` names one.
 pub fn mirror(cp: u21) ?u21 {
-    const row = table.find(2, &tables.mirrors, &.{cp}) orelse return null;
+    const row = table.find(2, &tables.mirrors, cp) orelse return null;
     return row[1];
 }
 
@@ -487,10 +487,10 @@ fn resolveBrackets(
     for (sequence, 0..) |position, index| {
         if (types[index] != .ON) continue;
         const cp = chars[position].cp;
-        if (table.find(2, &tables.opening_brackets, &.{cp})) |row| {
+        if (table.find(2, &tables.opening_brackets, cp)) |row| {
             // With no room left the whole sequence has no pairs.
             stack.appendBounded(.{ .index = index, .closing = row[1] }) catch return;
-        } else if (table.find(2, &tables.closing_brackets, &.{cp})) |row| {
+        } else if (table.find(2, &tables.closing_brackets, cp)) |row| {
             var depth = stack.items.len;
             while (depth > 0) {
                 depth -= 1;
