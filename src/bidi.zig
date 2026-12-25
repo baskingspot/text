@@ -133,11 +133,11 @@ pub fn resolve(
 
     for (input, 0..) |cp, index| {
         const c = class(cp);
-        // X6 applies the override to every type except the formatting
-        // characters, B, BN, and PDI. X5a and X5b reset the isolate
-        // initiators themselves when an override is active.
+        // X5a, X5b, and X6: the override applies to everything but B and the
+        // characters X9 removes. A PDI takes the override outside its isolate,
+        // so its case below sets it.
         effective[index] = switch (c) {
-            .B, .BN, .LRE, .RLE, .LRO, .RLO, .PDF, .PDI => c,
+            .B, .BN, .LRE, .RLE, .LRO, .RLO, .PDF => c,
             else => override orelse c,
         };
         switch (c) {
@@ -199,6 +199,7 @@ pub fn resolve(
                     valid_isolate -= 1;
                 }
                 levels[index] = current_level;
+                effective[index] = override orelse c;
             },
             .PDF => {
                 levels[index] = current_level;
@@ -811,6 +812,15 @@ test "an isolate keeps its own direction" {
     defer resolved.deinit(testing.allocator);
     try testing.expectEqualSlices(u8, &.{ 0, 0, 1, 0, 0 }, resolved.levels);
     try testing.expectEqualSlices(usize, &.{ 0, 1, 2, 3, 4 }, resolved.order);
+}
+
+test "X6a applies an active override to a PDI" {
+    // RLO LRE a PDF PDI LRE b PDF PDF. As a neutral between two level 2 runs
+    // the PDI would join them; the override makes it R.
+    const input = [_]u21{ 0x202E, 0x202A, 'a', 0x202C, 0x2069, 0x202A, 'b', 0x202C, 0x202C };
+    const resolved = try resolve(testing.allocator, &input, .ltr);
+    defer resolved.deinit(testing.allocator);
+    try testing.expectEqualSlices(usize, &.{ 6, 4, 2 }, resolved.order);
 }
 
 test "mirrored glyphs" {
