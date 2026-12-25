@@ -5,6 +5,7 @@
     .paths = .{
         "build.zig",
         "src/root.zig",
+        "src/table.zig",
         "src/unicode.zig",
         "src/normalize.zig",
         "src/segment.zig",

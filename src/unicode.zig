@@ -15,6 +15,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
+const table = @import("table.zig");
 const tables = @import("tables.zig");
 
 /// A Unicode block, from `Blocks.txt`.
@@ -32,7 +33,7 @@ pub const max_code_point: u21 = 0x10FFFF;
 /// The general category of `cp`. A code point with no explicit entry in
 /// `UnicodeData.txt` is `.Cn`.
 pub fn category(cp: u21) Category {
-    return tables.category_stage.get(cp);
+    return @fromBackingInt(tables.category.get(cp));
 }
 
 /// Lu, Ll, Lt, Lm, and Lo.
@@ -120,126 +121,120 @@ pub fn isAssigned(cp: u21) bool {
 /// The script of `cp`, from the Script property. Unassigned code points are
 /// `.Unknown`.
 pub fn script(cp: u21) Script {
-    return tables.script_stage.get(cp);
+    return @fromBackingInt(tables.script.get(cp));
 }
 
 /// The block of `cp`, from the Block property. Code points between blocks are
 /// `.No_Block`.
 pub fn block(cp: u21) Block {
-    return tables.block_stage.get(cp);
+    return @fromBackingInt(tables.block.get(cp / 16));
 }
 
-/// A block and the code points it covers.
-pub const BlockRange = tables.BlockRange;
+/// A block and the code points it covers, both ends included.
+pub const BlockRange = struct {
+    start: u21,
+    end: u21,
+    block: Block,
+};
 
-/// The range `block_value` covers, or null when the block has no entries.
+/// The range `block_value` covers, or null for `.No_Block`, which is not one
+/// range.
 pub fn blockRange(block_value: Block) ?BlockRange {
-    for (tables.block_ranges) |range| {
-        if (range.block == block_value) return range;
-    }
-    return null;
+    if (block_value == .No_Block) return null;
+    const start, const end = tables.block_ranges[@backingInt(block_value)];
+    return .{ .start = start, .end = end, .block = block_value };
 }
 
 /// The Cased property. Cased letters are those whose case mapping can change,
 /// used by the Final_Sigma rule.
 pub fn isCased(cp: u21) bool {
-    return tables.cased_stage.get(cp);
+    return tables.cased.contains(cp);
 }
 
 /// The Case_Ignorable property: case mapping skips these when it looks for a
 /// neighboring cased letter.
 pub fn isCaseIgnorable(cp: u21) bool {
-    return tables.case_ignorable_stage.get(cp);
+    return tables.case_ignorable.contains(cp);
 }
 
 /// The White_Space property from `PropList.txt`. It covers ASCII space and
 /// tab, the line breaks, the no-break spaces, and the Unicode spaces, and it
 /// excludes U+200B.
 pub fn isWhiteSpace(cp: u21) bool {
-    return tables.white_space_stage.get(cp);
+    return tables.white_space.contains(cp);
 }
 
 /// UAX #31 `ID_Start`. A language that allows `_` or `$` in a name adds that
 /// rule itself, because UAX #31 does not.
 pub fn isIdStart(cp: u21) bool {
-    return tables.id_start_stage.get(cp);
+    return tables.id_start.contains(cp);
 }
 
 /// UAX #31 `ID_Continue`.
 pub fn isIdContinue(cp: u21) bool {
-    return tables.id_continue_stage.get(cp);
+    return tables.id_continue.contains(cp);
 }
 
 /// UAX #31 `XID_Start`, the NFKC-closed form.
 pub fn isXidStart(cp: u21) bool {
-    return tables.xid_start_stage.get(cp);
+    return tables.xid_start.contains(cp);
 }
 
 /// UAX #31 `XID_Continue`, the NFKC-closed form.
 pub fn isXidContinue(cp: u21) bool {
-    return tables.xid_continue_stage.get(cp);
+    return tables.xid_continue.contains(cp);
 }
 
 /// The simple uppercase mapping from `UnicodeData.txt`, or `cp` when there is
 /// none. `toUpperFull` is the mapping that can expand.
 pub fn toUpper(cp: u21) u21 {
-    return tables.upper_stage.get(cp);
+    return mapSimple(tables.upper, cp);
 }
 
 /// The simple lowercase mapping, or `cp` when there is none.
 pub fn toLower(cp: u21) u21 {
-    return tables.lower_stage.get(cp);
+    return mapSimple(tables.lower, cp);
 }
 
 /// The simple titlecase mapping, or `cp` when there is none.
 pub fn toTitle(cp: u21) u21 {
-    return tables.title_stage.get(cp);
+    return mapSimple(tables.title, cp);
 }
 
 /// The full uppercase mapping, which can expand to three code points. The
 /// result points into `buf`.
 pub fn toUpperFull(cp: u21, buf: *[3]u21) []const u21 {
-    return fullMapping(&tables.full_upper, tables.upper_stage, cp, buf);
+    return mapFull(&tables.full_upper, tables.upper, cp, buf);
 }
 
 /// The full lowercase mapping, which can expand to three code points. The
 /// result points into `buf`. The Final_Sigma rule depends on context; `lower`
 /// applies it.
 pub fn toLowerFull(cp: u21, buf: *[3]u21) []const u21 {
-    return fullMapping(&tables.full_lower, tables.lower_stage, cp, buf);
+    return mapFull(&tables.full_lower, tables.lower, cp, buf);
 }
 
 /// The full titlecase mapping, which can expand to three code points. The
 /// result points into `buf`.
 pub fn toTitleFull(cp: u21, buf: *[3]u21) []const u21 {
-    return fullMapping(&tables.full_title, tables.title_stage, cp, buf);
+    return mapFull(&tables.full_title, tables.title, cp, buf);
 }
 
 /// The full uppercase mapping of a string. The caller frees the result.
 pub fn upper(allocator: Allocator, input: []const u21) ![]u21 {
-    var out: std.ArrayList(u21) = .empty;
-    errdefer out.deinit(allocator);
-    for (input) |cp| {
-        var buf: [3]u21 = undefined;
-        try out.appendSlice(allocator, toUpperFull(cp, &buf));
-    }
-    return out.toOwnedSlice(allocator);
+    return mapString(toUpperFull, allocator, input);
 }
 
 /// The full lowercase mapping of a string, including the Final_Sigma rule.
 /// The caller frees the result.
 pub fn lower(allocator: Allocator, input: []const u21) ![]u21 {
-    var out: std.ArrayList(u21) = .empty;
+    var out: std.ArrayList(u21) = try .initCapacity(allocator, input.len);
     errdefer out.deinit(allocator);
     for (input, 0..) |cp, index| {
-        if (findMulti(&tables.final_sigma, cp)) |mapping| {
-            if (isFinalSigma(input, index)) {
-                try out.appendSlice(allocator, mapping.to[0..mapping.len]);
-                continue;
-            }
-        }
         var buf: [3]u21 = undefined;
-        try out.appendSlice(allocator, toLowerFull(cp, &buf));
+        const final = cp == 0x03A3 and isFinalSigma(input, index);
+        const mapped: []const u21 = if (final) &.{0x03C2} else toLowerFull(cp, &buf);
+        try out.appendSlice(allocator, mapped);
     }
     return out.toOwnedSlice(allocator);
 }
@@ -247,72 +242,51 @@ pub fn lower(allocator: Allocator, input: []const u21) ![]u21 {
 /// The full titlecase mapping applied to each code point. Word-aware title
 /// casing belongs to the caller; this does not segment words.
 pub fn title(allocator: Allocator, input: []const u21) ![]u21 {
-    var out: std.ArrayList(u21) = .empty;
-    errdefer out.deinit(allocator);
-    for (input) |cp| {
-        var buf: [3]u21 = undefined;
-        try out.appendSlice(allocator, toTitleFull(cp, &buf));
-    }
-    return out.toOwnedSlice(allocator);
+    return mapString(toTitleFull, allocator, input);
 }
 
 /// The full case folding of one code point, which can expand to three. The
 /// result points into `buf`.
 pub fn foldFull(cp: u21, buf: *[3]u21) []const u21 {
-    if (findMulti(&tables.fold_full, cp)) |mapping| {
-        @memcpy(buf[0..mapping.len], mapping.to[0..mapping.len]);
-        return buf[0..mapping.len];
-    }
-    buf[0] = tables.fold_simple_stage.get(cp);
-    return buf[0..1];
+    return mapFull(&tables.full_fold, tables.fold, cp, buf);
 }
 
 /// The simple case folding of one code point, or `cp` when there is none.
 /// Simple folding does not expand; `ß > ss` needs `foldFull`.
 pub fn foldSimple(cp: u21) u21 {
-    return tables.fold_simple_stage.get(cp);
+    return mapSimple(tables.fold, cp);
 }
 
 /// The full case folding of a string. The caller frees the result.
 pub fn fold(allocator: Allocator, input: []const u21) ![]u21 {
-    var out: std.ArrayList(u21) = .empty;
-    errdefer out.deinit(allocator);
-    for (input) |cp| {
-        var buf: [3]u21 = undefined;
-        try out.appendSlice(allocator, foldFull(cp, &buf));
-    }
-    return out.toOwnedSlice(allocator);
+    return mapString(foldFull, allocator, input);
 }
 
-fn fullMapping(
-    special: []const tables.MultiMapping,
-    simple: tables.MappingStage(u21),
-    cp: u21,
-    buf: *[3]u21,
-) []const u21 {
-    if (findMulti(special, cp)) |mapping| {
-        @memcpy(buf[0..mapping.len], mapping.to[0..mapping.len]);
-        return buf[0..mapping.len];
+fn mapSimple(deltas: anytype, cp: u21) u21 {
+    return @intCast(@as(i32, cp) + tables.case_deltas[deltas.get(cp)]);
+}
+
+fn mapFull(full: []const [4]u21, deltas: anytype, cp: u21, buf: *[3]u21) []const u21 {
+    if (table.find(4, full, &.{cp})) |row| {
+        buf.* = row[1..].*;
+        return buf[0 .. std.mem.findScalar(u21, buf, 0) orelse buf.len];
     }
-    buf[0] = simple.get(cp);
+    buf[0] = mapSimple(deltas, cp);
     return buf[0..1];
 }
 
-fn findMulti(mappings: []const tables.MultiMapping, cp: u21) ?tables.MultiMapping {
-    var low: usize = 0;
-    var high: usize = mappings.len;
-    while (low < high) {
-        const mid = low + (high - low) / 2;
-        const mapping = mappings[mid];
-        if (cp < mapping.from) {
-            high = mid;
-        } else if (cp > mapping.from) {
-            low = mid + 1;
-        } else {
-            return mapping;
-        }
+fn mapString(
+    comptime map: fn (u21, *[3]u21) []const u21,
+    allocator: Allocator,
+    input: []const u21,
+) ![]u21 {
+    var out: std.ArrayList(u21) = try .initCapacity(allocator, input.len);
+    errdefer out.deinit(allocator);
+    for (input) |cp| {
+        var buf: [3]u21 = undefined;
+        try out.appendSlice(allocator, map(cp, &buf));
     }
-    return null;
+    return out.toOwnedSlice(allocator);
 }
 
 fn isFinalSigma(input: []const u21, index: usize) bool {
@@ -416,58 +390,6 @@ test "simple case mappings" {
     try testing.expectEqual(@as(u21, 0x10FFFF), toUpper(0x10FFFF));
 }
 
-test "generated stage tables are well formed" {
-    try expectStage(Category, tables.category_stage);
-    try expectStage(Script, tables.script_stage);
-    try expectStage(Block, tables.block_stage);
-    try expectStage(tables.GraphemeBreak, tables.grapheme_stage);
-    try expectStage(tables.WordBreak, tables.word_stage);
-    try expectStage(tables.SentenceBreak, tables.sentence_stage);
-    try expectStage(tables.InCb, tables.incb_stage);
-    try expectStage(tables.BidiClass, tables.bidi_stage);
-    try expectBoolStage(tables.white_space_stage);
-    try expectBoolStage(tables.bidi_mirrored_stage);
-    try expectBoolStage(tables.id_start_stage);
-    try expectBoolStage(tables.id_continue_stage);
-    try expectBoolStage(tables.xid_start_stage);
-    try expectBoolStage(tables.xid_continue_stage);
-    try expectBoolStage(tables.cased_stage);
-    try expectBoolStage(tables.case_ignorable_stage);
-    try expectBoolStage(tables.extended_pictographic_stage);
-    try expectMappingStage(tables.upper_stage);
-    try expectMappingStage(tables.lower_stage);
-    try expectMappingStage(tables.title_stage);
-    try expectMappingStage(tables.fold_simple_stage);
-}
-
-fn expectStage(comptime T: type, stage: tables.Stage(T)) !void {
-    try testing.expectEqual(@as(usize, 0x1100), stage.stage1.len);
-    try testing.expectEqual(@as(usize, 0), stage.stage2.len % 256);
-    for (stage.stage1) |offset| {
-        try testing.expect(offset < stage.stage2.len);
-        try testing.expectEqual(@as(u16, 0), offset % 256);
-    }
-}
-
-fn expectBoolStage(stage: tables.BoolStage) !void {
-    try testing.expectEqual(@as(usize, 0x1100), stage.stage1.len);
-    try testing.expectEqual(@as(usize, 0), stage.stage2.len % 256);
-    for (stage.stage1) |offset| {
-        try testing.expect(offset < stage.stage2.len);
-        try testing.expectEqual(@as(u16, 0), offset % 256);
-    }
-}
-
-fn expectMappingStage(stage: tables.MappingStage(u21)) !void {
-    try testing.expectEqual(@as(usize, 0x1100), stage.stage1.len);
-    try testing.expectEqual(@as(usize, 0), stage.stage2.len % 256);
-    for (stage.stage1) |offset| {
-        try testing.expect(offset < stage.stage2.len);
-        try testing.expectEqual(@as(u16, 0), offset % 256);
-    }
-    for (stage.stage2) |index| try testing.expect(index <= stage.values.len);
-}
-
 test "scripts" {
     try testing.expectEqual(Script.Latin, script('A'));
     try testing.expectEqual(Script.Greek, script(0x03B1));
@@ -548,78 +470,4 @@ test "case folding" {
     const folded = try fold(allocator, &.{ 'S', 't', 'r', 'a', 0x00DF, 'e' });
     defer allocator.free(folded);
     try testing.expectEqualSlices(u21, &.{ 's', 't', 'r', 'a', 's', 's', 'e' }, folded);
-}
-
-test "generated sparse tables are sorted" {
-    try expectSortedCcc(&tables.ccc);
-    try expectSortedDecompositions(&tables.decompositions);
-    try expectSortedCompositions(&tables.compositions);
-    try expectSortedBrackets(&tables.brackets);
-    try expectSortedMirrors(&tables.mirrors);
-}
-
-fn expectSortedCcc(ranges: []const tables.CccRange) !void {
-    var previous: u32 = 0;
-    for (ranges, 0..) |range, index| {
-        try testing.expect(range.start <= range.end);
-        try testing.expect(range.ccc != 0);
-        if (index > 0) try testing.expect(previous < range.start);
-        previous = range.end;
-    }
-}
-
-fn expectSortedDecompositions(entries: []const tables.Decomposition) !void {
-    var previous: u32 = 0;
-    for (entries, 0..) |entry, index| {
-        try testing.expect(entry.len != 0);
-        try testing.expect(@as(usize, entry.offset) + entry.len <= tables.decomposition_values.len);
-        if (index > 0) try testing.expect(previous < entry.from);
-        previous = entry.from;
-    }
-}
-
-fn expectSortedCompositions(entries: []const tables.Composition) !void {
-    for (entries, 0..) |entry, index| {
-        if (index > 0) {
-            const previous = entries[index - 1];
-            const ordered = previous.first < entry.first or
-                (previous.first == entry.first and previous.second < entry.second);
-            try testing.expect(ordered);
-        }
-    }
-}
-
-fn expectSortedBrackets(entries: []const tables.Bracket) !void {
-    var previous: u32 = 0;
-    for (entries, 0..) |entry, index| {
-        if (index > 0) try testing.expect(previous < entry.cp);
-        previous = entry.cp;
-    }
-}
-
-fn expectSortedMirrors(entries: []const tables.Mirror) !void {
-    var previous: u32 = 0;
-    for (entries, 0..) |entry, index| {
-        if (index > 0) try testing.expect(previous < entry.from);
-        previous = entry.from;
-    }
-}
-
-test "generated case tables are sorted" {
-    try expectMappingStage(tables.fold_simple_stage);
-    try expectSortedMulti(&tables.full_upper);
-    try expectSortedMulti(&tables.full_lower);
-    try expectSortedMulti(&tables.full_title);
-    try expectSortedMulti(&tables.final_sigma);
-    try expectSortedMulti(&tables.fold_full);
-}
-
-fn expectSortedMulti(mappings: []const tables.MultiMapping) !void {
-    var previous: u32 = 0;
-    for (mappings, 0..) |mapping, index| {
-        try testing.expect(mapping.len != 0);
-        try testing.expect(mapping.len <= 3);
-        if (index > 0) try testing.expect(previous < mapping.from);
-        previous = mapping.from;
-    }
 }

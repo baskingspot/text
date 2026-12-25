@@ -50,6 +50,13 @@ pub fn build(b: *std.Build) void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("tools/gen.zig"),
             .target = b.graph.host,
+            .imports = &.{.{
+                .name = "table",
+                .module = b.createModule(.{
+                    .root_source_file = b.path("src/table.zig"),
+                    .target = b.graph.host,
+                }),
+            }},
         }),
     });
     const gen_tests = b.addTest(.{ .root_module = gen_exe.root_module, .test_runner = runner });
@@ -99,8 +106,8 @@ pub fn build(b: *std.Build) void {
 
     const gen = b.addRunArtifact(gen_exe);
     gen.setCwd(b.path("."));
-    gen.addArgs(&.{ "--out", "src/tables.zig" });
     gen.addDirectoryArg(ucd.path("."));
+    gen.addArg("src/tables.zig");
     const format = b.addSystemCommand(&.{ b.graph.zig_exe, "fmt", "src/tables.zig" });
     format.step.dependOn(&gen.step);
 

@@ -11,6 +11,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
+const table = @import("table.zig");
 const tables = @import("tables.zig");
 
 /// The Bidi_Class property.
@@ -59,31 +60,19 @@ const Run = struct {
 
 /// The Bidi_Class property of `cp`.
 pub fn class(cp: u21) Class {
-    return tables.bidi_stage.get(cp);
+    return @fromBackingInt(tables.bidi_class.get(cp));
 }
 
 /// The Bidi_Mirrored property. A renderer mirrors the glyph when this is true
 /// and the resolved direction is right-to-left.
 pub fn isMirrored(cp: u21) bool {
-    return tables.bidi_mirrored_stage.get(cp);
+    return tables.bidi_mirrored.contains(cp);
 }
 
 /// The mirrored glyph for `cp`, when `BidiMirroring.txt` names one.
 pub fn mirror(cp: u21) ?u21 {
-    var low: usize = 0;
-    var high: usize = tables.mirrors.len;
-    while (low < high) {
-        const mid = low + (high - low) / 2;
-        const entry = tables.mirrors[mid];
-        if (cp < entry.from) {
-            high = mid;
-        } else if (cp > entry.from) {
-            low = mid + 1;
-        } else {
-            return entry.to;
-        }
-    }
-    return null;
+    const row = table.find(2, &tables.mirrors, &.{cp}) orelse return null;
+    return row[1];
 }
 
 /// The paragraph level rules P2 and P3 would pick for `input`.
@@ -488,41 +477,29 @@ fn resolveBrackets(
     sos: Class,
     level: u8,
 ) !void {
-    const Open = struct { index: usize, cp: u21 };
-    var stack: std.ArrayList(Open) = .empty;
-    defer stack.deinit(allocator);
+    // BD16. Pairs are named by their closing bracket.
+    const Open = struct { index: usize, closing: u21 };
+    var buffer: [63]Open = undefined;
+    var stack: std.ArrayList(Open) = .initBuffer(&buffer);
     var pairs: std.ArrayList(BracketPair) = .empty;
     defer pairs.deinit(allocator);
 
     for (sequence, 0..) |position, index| {
         if (types[index] != .ON) continue;
-        const bracket = findBracket(chars[position].cp) orelse continue;
-        switch (bracket.kind) {
-            .open => {
-                if (stack.items.len == 63) {
-                    pairs.clearRetainingCapacity();
-                    break;
-                }
-                try stack.append(allocator, .{ .index = index, .cp = chars[position].cp });
-            },
-            .close => {
-                var found: ?usize = null;
-                var cursor = stack.items.len;
-                while (cursor > 0) {
-                    cursor -= 1;
-                    const open = stack.items[cursor];
-                    if (bracketMatches(open.cp, chars[position].cp)) {
-                        found = cursor;
-                        break;
-                    }
-                }
-                if (found) |open_index| {
-                    const open = stack.items[open_index];
-                    try pairs.append(allocator, .{ .open = open.index, .close = index });
-                    stack.shrinkRetainingCapacity(open_index);
-                }
-                // No matching opener: BD16 leaves the stack alone.
-            },
+        const cp = chars[position].cp;
+        if (table.find(2, &tables.opening_brackets, &.{cp})) |row| {
+            // With no room left the whole sequence has no pairs.
+            stack.appendBounded(.{ .index = index, .closing = row[1] }) catch return;
+        } else if (table.find(2, &tables.closing_brackets, &.{cp})) |row| {
+            var depth = stack.items.len;
+            while (depth > 0) {
+                depth -= 1;
+                if (stack.items[depth].closing != row[1]) continue;
+                const open = stack.items[depth].index;
+                try pairs.append(allocator, .{ .open = open, .close = index });
+                stack.shrinkRetainingCapacity(depth);
+                break;
+            }
         }
     }
 
@@ -749,37 +726,6 @@ fn isLineWhitespace(value: Class) bool {
     return switch (value) {
         .WS, .B, .S, .LRI, .RLI, .FSI, .PDI => true,
         else => false,
-    };
-}
-
-fn findBracket(cp: u21) ?tables.Bracket {
-    var low: usize = 0;
-    var high: usize = tables.brackets.len;
-    while (low < high) {
-        const mid = low + (high - low) / 2;
-        const entry = tables.brackets[mid];
-        if (cp < entry.cp) {
-            high = mid;
-        } else if (cp > entry.cp) {
-            low = mid + 1;
-        } else {
-            return entry;
-        }
-    }
-    return null;
-}
-
-fn bracketMatches(open: u21, close: u21) bool {
-    const bracket = findBracket(open) orelse return false;
-    return canonicalBracket(bracket.pair) == canonicalBracket(close);
-}
-
-/// U+2329 and U+232A are canonically equivalent to U+3008 and U+3009.
-fn canonicalBracket(cp: u21) u21 {
-    return switch (cp) {
-        0x2329 => 0x3008,
-        0x232A => 0x3009,
-        else => cp,
     };
 }
 

@@ -30,12 +30,12 @@ pub fn graphemeBreak(cp: u21) GraphemeBreak {
 
 /// The Word_Break property of `cp`.
 pub fn wordBreak(cp: u21) WordBreak {
-    return tables.word_stage.get(cp);
+    return @fromBackingInt(tables.word.get(cp));
 }
 
 /// The Sentence_Break property of `cp`.
 pub fn sentenceBreak(cp: u21) SentenceBreak {
-    return tables.sentence_stage.get(cp);
+    return @fromBackingInt(tables.sentence.get(cp));
 }
 
 /// The Indic_Conjunct_Break property of `cp`.
@@ -48,20 +48,16 @@ pub fn isExtendedPictographic(cp: u21) bool {
     return graphemeData(cp).pictographic;
 }
 
-const GraphemeData = struct {
+/// The three properties the grapheme rules need, from one table lookup.
+const GraphemeData = packed struct(u8) {
     class: GraphemeBreak,
-    pictographic: bool,
     incb: InCb,
+    pictographic: bool,
+    _: u1,
 };
 
-/// The three properties the grapheme rules need, from one table lookup.
 fn graphemeData(cp: u21) GraphemeData {
-    const raw = tables.grapheme_data_stage.get(cp);
-    return .{
-        .class = @fromBackingInt(@intCast(raw & 0xFF)),
-        .pictographic = raw & 0x100 != 0,
-        .incb = @fromBackingInt(@intCast((raw >> 9) & 0x3)),
-    };
+    return @bitCast(tables.grapheme.get(cp));
 }
 
 /// True when there is a grapheme cluster boundary before `input[index]`.

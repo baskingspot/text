@@ -6,6 +6,9 @@
 //! the four normalization forms, `segment` implements UAX #29 grapheme, word,
 //! and sentence boundaries, and `bidi` implements UAX #9. Every table comes
 //! from the Unicode Character Database at the release `unicode.version` names.
+//!
+//! A code point is a `u21` from 0 through `unicode.max_code_point`, surrogates
+//! included. Passing a larger value is a programming error.
 
 const std = @import("std");
 const testing = std.testing;

@@ -17,7 +17,3 @@ All notable changes to text are recorded here. The format follows
 - `bidi.resolve` implements UAX #9 for one paragraph, and `bidi.mirror` exposes the data rule L4 needs.
 - `unicode.version` names the Unicode release the tables come from, 18.0.0.
 - `segment.Graphemes`, `segment.Words`, and `segment.Sentences` name their constructor, `init(input)`, and require every field.
-
-### Changed
-
-- Property lookups use two-stage tables instead of binary search over ranges. Category lookups are about 13x faster, and grapheme iteration is about 5.7x faster on the local corpus.

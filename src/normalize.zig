@@ -8,6 +8,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
+const table = @import("table.zig");
 const tables = @import("tables.zig");
 
 /// One of the four normalization forms.
@@ -57,20 +58,7 @@ pub fn isNormalized(
 
 /// The canonical combining class of `cp`. Code points with no entry are 0.
 pub fn combiningClass(cp: u21) u8 {
-    var low: usize = 0;
-    var high: usize = tables.ccc.len;
-    while (low < high) {
-        const mid = low + (high - low) / 2;
-        const range = tables.ccc[mid];
-        if (cp < range.start) {
-            high = mid;
-        } else if (cp > range.end) {
-            low = mid + 1;
-        } else {
-            return range.ccc;
-        }
-    }
-    return 0;
+    return tables.combining_class.get(cp);
 }
 
 const hangul = struct {
@@ -102,46 +90,15 @@ fn decomposeInto(
         return;
     }
 
-    if (decomposition(cp)) |entry| {
-        if (entry.compat and !compatibility) {
-            try out.append(allocator, cp);
-            return;
-        }
-        const sequence = tables.decomposition_values[entry.offset..][0..entry.len];
-        for (sequence) |part| {
-            try decomposeInto(allocator, out, part, compatibility);
-        }
-        return;
+    const index = tables.decomposition.get(cp);
+    const header = tables.decompositions[index];
+    const is_compatibility = header & 1 != 0;
+    if (index == 0 or (is_compatibility and !compatibility)) {
+        return out.append(allocator, cp);
     }
-
-    try out.append(allocator, cp);
-}
-
-const Decomposition = struct {
-    offset: usize,
-    len: usize,
-    compat: bool,
-};
-
-fn decomposition(cp: u21) ?Decomposition {
-    var low: usize = 0;
-    var high: usize = tables.decompositions.len;
-    while (low < high) {
-        const mid = low + (high - low) / 2;
-        const entry = tables.decompositions[mid];
-        if (cp < entry.from) {
-            high = mid;
-        } else if (cp > entry.from) {
-            low = mid + 1;
-        } else {
-            return .{
-                .offset = entry.offset,
-                .len = entry.len,
-                .compat = entry.compat,
-            };
-        }
+    for (tables.decompositions[index + 1 ..][0 .. header >> 1]) |part| {
+        try decomposeInto(allocator, out, part, compatibility);
     }
-    return null;
 }
 
 /// Stable insertion sort by combining class, one starter-delimited segment at
@@ -214,24 +171,8 @@ fn composePair(first: u21, second: u21) ?u21 {
         return first + (second - hangul.t_base);
     }
 
-    var low: usize = 0;
-    var high: usize = tables.compositions.len;
-    while (low < high) {
-        const mid = low + (high - low) / 2;
-        const entry = tables.compositions[mid];
-        if (first < entry.first) {
-            high = mid;
-        } else if (first > entry.first) {
-            low = mid + 1;
-        } else if (second < entry.second) {
-            high = mid;
-        } else if (second > entry.second) {
-            low = mid + 1;
-        } else {
-            return entry.composed;
-        }
-    }
-    return null;
+    const row = table.find(3, &tables.compositions, &.{ first, second }) orelse return null;
+    return row[2];
 }
 
 const testing = std.testing;

@@ -28,6 +28,7 @@ Files read by the generator:
 - `auxiliary/WordBreakProperty.txt`
 - `auxiliary/SentenceBreakProperty.txt`
 - `emoji/emoji-data.txt`
+- `PropertyValueAliases.txt`
 
 The generated table holds:
 
@@ -39,8 +40,8 @@ The generated table holds:
 - `White_Space` and `Bidi_Mirrored`, from `PropList.txt` and
   `extracted/DerivedBinaryProperties.txt`.
 - `Script`, from `Scripts.txt`, and `Block`, from `Blocks.txt`.
-- The full case mappings and the Final_Sigma rule, from `SpecialCasing.txt`,
-  and the case folds, from `CaseFolding.txt`.
+- The full case mappings, from `SpecialCasing.txt`, and the case folds, from
+  `CaseFolding.txt`.
 - Full composition exclusions from `DerivedNormalizationProps.txt`, and the
   decomposition sequences from `UnicodeData.txt`.
 - `Grapheme_Cluster_Break`, `Word_Break`, and `Sentence_Break` from the
@@ -49,9 +50,6 @@ The generated table holds:
   `BidiMirroring.txt`.
 - `Bidi_Class` from `extracted/DerivedBidiClass.txt`, including the `@missing`
   defaults for unassigned code points.
-
-The `sources` constant in `src/tables.zig` carries the SHA-256 of each input
-file, so the regenerated table names exactly what produced it.
 
 `test/data` holds the break test files and excerpts of `NormalizationTest.txt`,
 `BidiTest.txt`, and `BidiCharacterTest.txt`, under the same license. The package
