@@ -447,8 +447,8 @@ test "graphemes: every property combination" {
 }
 
 test "graphemes: emoji, flags, Hangul, and conjuncts" {
-    // GB11: a pictograph, ZWJ, and Extend.
-    try generate.exhaustive(graphemes_agree, &.{ 0x1F600, 0x200D, 0x0308, 'a' }, 6);
+    // GB11: a pictograph, ZWJ, and an Extend with and without InCB.
+    try generate.exhaustive(graphemes_agree, &.{ 0x1F600, 0x200D, 0x0308, 0x200C, 'a' }, 5);
     // GB9c: a consonant, a linker, and an Extend that InCB has and one it
     // does not.
     try generate.exhaustive(graphemes_agree, &.{ 0x0915, 0x094D, 0x0308, 0x200C }, 6);

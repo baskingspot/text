@@ -167,7 +167,7 @@ const GraphemeContext = struct {
     fn settles(data: GraphemeData) bool {
         return switch (data.class) {
             .Extend, .ZWJ, .Regional_Indicator => false,
-            else => data.incb != .Extend,
+            else => true,
         };
     }
 

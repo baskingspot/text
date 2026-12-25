@@ -329,22 +329,30 @@ test "categories" {
 }
 
 test "the group predicates agree with the category" {
-    try testing.expect(isLetter('A'));
-    try testing.expect(isLetter('δ'));
-    try testing.expect(!isLetter('0'));
-    try testing.expect(isMark(0x0300));
-    try testing.expect(!isMark('A'));
-    try testing.expect(isNumber('0'));
-    try testing.expect(isNumber(0x2160));
-    try testing.expect(isPunctuation(','));
-    try testing.expect(isSymbol(0x2603));
-    try testing.expect(isSeparator(' '));
-    try testing.expect(isControl('\n'));
-    try testing.expect(isSurrogate(0xD800));
-    try testing.expect(isPrivateUse(0xE000));
-    try testing.expect(isUnassigned(0x10FFFF));
-    try testing.expect(!isAssigned(0x10FFFF));
-    try testing.expect(isAssigned('A'));
+    // The first letter of a category names its group. These code points have
+    // every category.
+    var seen: std.EnumSet(Category) = .empty;
+    for (0..0xE001) |index| {
+        const cp: u21 = @intCast(index);
+        const value = category(cp);
+        if (seen.contains(value)) continue;
+        seen.insert(value);
+
+        const group = @tagName(value)[0];
+        try testing.expectEqual(group == 'L', isLetter(cp));
+        try testing.expectEqual(group == 'M', isMark(cp));
+        try testing.expectEqual(group == 'N', isNumber(cp));
+        try testing.expectEqual(group == 'P', isPunctuation(cp));
+        try testing.expectEqual(group == 'S', isSymbol(cp));
+        try testing.expectEqual(group == 'Z', isSeparator(cp));
+        try testing.expectEqual(group == 'C', isOther(cp));
+        try testing.expectEqual(value == .Cc, isControl(cp));
+        try testing.expectEqual(value == .Cs, isSurrogate(cp));
+        try testing.expectEqual(value == .Co, isPrivateUse(cp));
+        try testing.expectEqual(value == .Cn, isUnassigned(cp));
+        try testing.expectEqual(value != .Cn, isAssigned(cp));
+    }
+    try testing.expectEqual(std.enums.values(Category).len, seen.count());
 }
 
 test "white space" {

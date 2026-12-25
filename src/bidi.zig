@@ -308,15 +308,14 @@ fn resolveSequences(
     }
 }
 
+/// W1-W7. Where W1 and W6 change a type to ON it stays as it is, because N1
+/// takes every type without a direction as a neutral.
 fn resolveWeak(types: []Class, sos: Class, eos: Class) void {
-    // W1: NSM takes the type of the previous character, or ON after an
-    // isolate initiator or PDI.
-    for (types, 0..) |*value, index| {
-        if (value.* != .NSM) continue;
-        value.* = if (index == 0) sos else switch (types[index - 1]) {
-            .LRI, .RLI, .FSI, .PDI => .ON,
-            else => types[index - 1],
-        };
+    // W1: NSM takes the type of the previous character.
+    var previous = sos;
+    for (types) |*value| {
+        if (value.* == .NSM) value.* = previous;
+        previous = value.*;
     }
 
     // W2: EN becomes AN when the previous strong type is AL.
@@ -365,11 +364,6 @@ fn resolveWeak(types: []Class, sos: Class, eos: Class) void {
             for (types[index..end]) |*value| value.* = .EN;
         }
         index = end;
-    }
-
-    // W6: the remaining separators and terminators become ON.
-    for (types) |*value| {
-        if (value.* == .ET or value.* == .ES or value.* == .CS) value.* = .ON;
     }
 
     // W7: EN becomes L when the previous strong type is L.
@@ -601,6 +595,22 @@ test "X6a applies an active override to a PDI" {
     const resolved = try resolve(testing.allocator, &input, .ltr);
     defer resolved.deinit(testing.allocator);
     try testing.expectEqualSlices(usize, &.{ 6, 4, 2 }, resolved.order);
+}
+
+test "X8 ends every embedding, override, and isolate" {
+    // B PDI a RLE a PDI b, alone and after formatting that is still open. 130
+    // initiators pass the depth limit.
+    const tail = [_]u21{ '\n', 0x2069, 'a', 0x202B, 'a', 0x2069, 'b' };
+    const alone = try resolve(testing.allocator, &tail, .ltr);
+    defer alone.deinit(testing.allocator);
+    try testing.expectEqualSlices(u8, &.{ 0, 0, 0, 0, 2, 2, 2 }, alone.levels);
+
+    inline for (.{ 0x202B, 0x202E, 0x2067 }) |initiator| inline for (.{ 1, 130 }) |count| {
+        const open: [count]u21 = @splat(initiator);
+        const resolved = try resolve(testing.allocator, &(open ++ tail), .ltr);
+        defer resolved.deinit(testing.allocator);
+        try testing.expectEqualSlices(u8, alone.levels, resolved.levels[count..]);
+    };
 }
 
 test "mirrored glyphs" {
