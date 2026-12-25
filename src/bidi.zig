@@ -521,8 +521,8 @@ fn resetWhitespaceLevels(chars: []const Char, paragraph_level: u8, levels: []u8)
     }
 }
 
-/// L2. It stops at the lowest odd level, but the passes between that and
-/// level 1 reverse the whole line an even number of times.
+/// L2. The passes below the lowest odd level come in pairs that reverse the
+/// same runs, so they change nothing.
 fn reorder(order: []usize, levels: []const u8) void {
     var level: u8 = 0;
     for (order) |position| level = @max(level, levels[position]);

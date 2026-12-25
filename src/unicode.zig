@@ -145,8 +145,8 @@ pub fn blockRange(block_value: Block) ?BlockRange {
     return .{ .start = start, .end = end, .block = block_value };
 }
 
-/// The Cased property. Cased letters are those whose case mapping can change,
-/// used by the Final_Sigma rule.
+/// The Cased property, which the Final_Sigma rule uses. Some cased characters,
+/// such as `ª`, have no case mapping.
 pub fn isCased(cp: u21) bool {
     return tables.cased.contains(cp);
 }
