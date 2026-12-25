@@ -105,12 +105,13 @@ pub fn sentences(input: []const u21) Sentences {
 fn isBoundary(comptime Context: type, input: []const u21, index: usize) bool {
     if (index == 0 or index >= input.len) return input.len > 0;
 
-    // Go back to a code point that settles the context by itself.
+    // Go back to a code point that settles what the rules for `next` read.
+    const next = Context.property(input[index]);
     var start = index - 1;
-    while (start > 0 and !Context.settles(Context.property(input[start]))) start -= 1;
+    while (start > 0 and !Context.settles(Context.property(input[start]), next)) start -= 1;
     var context: Context = .start;
     for (input[start..index]) |cp| context.advance(Context.property(cp));
-    return !context.joins(Context.property(input[index]), input[index..]);
+    return !context.joins(next, input[index..]);
 }
 
 /// Iterates the segments of one kind.
@@ -164,7 +165,10 @@ const GraphemeContext = struct {
         .odd_indicators = false,
     };
 
-    fn settles(data: GraphemeData) bool {
+    /// Most rules read only `previous`.
+    fn settles(data: GraphemeData, next: GraphemeData) bool {
+        if (next.incb != .Consonant and !next.pictographic and
+            next.class != .Regional_Indicator) return true;
         return switch (data.class) {
             .Extend, .ZWJ, .Regional_Indicator => false,
             else => true,
@@ -256,11 +260,15 @@ const WordContext = struct {
         .odd_indicators = false,
     };
 
-    /// The rules read `before_last` only when `last` is punctuation.
-    fn settles(class: WordBreak) bool {
+    /// The rules read `before_last` only when punctuation is before a letter or
+    /// a number.
+    fn settles(class: WordBreak, next: WordBreak) bool {
+        if (isWordIgnorable(next)) return true;
         return switch (class) {
             .Extend, .Format, .ZWJ, .Regional_Indicator => false,
-            .MidLetter, .MidNum, .MidNumLet, .Single_Quote, .Double_Quote => false,
+            .MidLetter, .MidNum, .MidNumLet, .Single_Quote, .Double_Quote => {
+                return !isAhLetter(next) and next != .Numeric;
+            },
             else => true,
         };
     }
@@ -369,10 +377,12 @@ const SentenceContext = struct {
         .terminator = .Other,
     };
 
-    /// The rules read `before_last` only when `last` is ATerm.
-    fn settles(class: SentenceBreak) bool {
+    /// The rules read `before_last` only when an ATerm is before an Upper.
+    fn settles(class: SentenceBreak, next: SentenceBreak) bool {
+        if (isSentenceIgnorable(next)) return true;
         return switch (class) {
-            .Extend, .Format, .Close, .Sp, .ATerm => false,
+            .Extend, .Format, .Close, .Sp => false,
+            .ATerm => next != .Upper,
             else => true,
         };
     }
