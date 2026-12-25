@@ -218,6 +218,7 @@ pub fn toTitleFull(cp: u21, buf: *[3]u21) []const u21 {
 /// The full uppercase mapping of a string. The caller frees the result.
 pub fn upper(allocator: Allocator, input: []const u21) ![]u21 {
     var out: std.ArrayList(u21) = .empty;
+    errdefer out.deinit(allocator);
     for (input) |cp| {
         var buf: [3]u21 = undefined;
         try out.appendSlice(allocator, toUpperFull(cp, &buf));
@@ -229,6 +230,7 @@ pub fn upper(allocator: Allocator, input: []const u21) ![]u21 {
 /// The caller frees the result.
 pub fn lower(allocator: Allocator, input: []const u21) ![]u21 {
     var out: std.ArrayList(u21) = .empty;
+    errdefer out.deinit(allocator);
     for (input, 0..) |cp, index| {
         if (findMulti(&tables.final_sigma, cp)) |mapping| {
             if (isFinalSigma(input, index)) {
@@ -246,6 +248,7 @@ pub fn lower(allocator: Allocator, input: []const u21) ![]u21 {
 /// casing belongs to the caller; this does not segment words.
 pub fn title(allocator: Allocator, input: []const u21) ![]u21 {
     var out: std.ArrayList(u21) = .empty;
+    errdefer out.deinit(allocator);
     for (input) |cp| {
         var buf: [3]u21 = undefined;
         try out.appendSlice(allocator, toTitleFull(cp, &buf));
@@ -273,6 +276,7 @@ pub fn foldSimple(cp: u21) u21 {
 /// The full case folding of a string. The caller frees the result.
 pub fn fold(allocator: Allocator, input: []const u21) ![]u21 {
     var out: std.ArrayList(u21) = .empty;
+    errdefer out.deinit(allocator);
     for (input) |cp| {
         var buf: [3]u21 = undefined;
         try out.appendSlice(allocator, foldFull(cp, &buf));
@@ -517,6 +521,19 @@ test "string casing and the final sigma" {
     const titled = try title(allocator, &.{ 0x01C6, 'a' });
     defer allocator.free(titled);
     try testing.expectEqualSlices(u21, &.{ 0x01C5, 'A' }, titled);
+}
+
+test "string casing frees its result when an allocation fails" {
+    const Map = fn (Allocator, []const u21) anyerror![]u21;
+    const expectNoLeak = struct {
+        fn check(allocator: Allocator, map: *const Map) !void {
+            // ΐ grows from one code point to three.
+            allocator.free(try map(allocator, &@as([64]u21, @splat(0x0390))));
+        }
+    }.check;
+    inline for (.{ &upper, &lower, &title, &fold }) |map| {
+        try testing.checkAllAllocationFailures(testing.allocator, expectNoLeak, .{map});
+    }
 }
 
 test "case folding" {
