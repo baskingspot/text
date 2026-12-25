@@ -21,7 +21,3 @@ All notable changes to text are recorded here. The format follows
 ### Changed
 
 - Property lookups use two-stage tables instead of binary search over ranges. Category lookups are about 13x faster, and grapheme iteration is about 5.7x faster on the local corpus.
-
-### Fixed
-
-- `bidi.resolve` applies an active `LRO` or `RLO` to a `PDI`, as rule X6a requires.
