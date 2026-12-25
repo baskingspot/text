@@ -64,12 +64,21 @@ pub fn build(b: *std.Build) void {
     }
     test_step.dependOn(&b.addRunArtifact(excerpt_tests).step);
 
+    // The benchmarks need their own optimized copy of the module: Zig keeps
+    // each module's mode, and `mod` is Debug unless `-Doptimize` says not.
     if (b.lazyImport(@This(), "testingx")) |testingx_build| {
         const run_bench = testingx_build.addBench(b, .{
             .name = "bench-text",
             .module = testingx.module("testingx"),
             .root_source_file = b.path("bench/bench.zig"),
-            .imports = &.{.{ .name = "text", .module = mod }},
+            .imports = &.{.{
+                .name = "text",
+                .module = b.createModule(.{
+                    .root_source_file = b.path("src/root.zig"),
+                    .target = target,
+                    .optimize = .fast,
+                }),
+            }},
         });
         run_bench.addPassthruArgs();
         const bench_step = b.step("bench", "Run benchmarks (fast)");
