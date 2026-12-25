@@ -21,14 +21,22 @@ direnv loads the dev shell from `.envrc`, which provides Zig, `ziglint`, and
 the base tools, and nothing comes from the system PATH. The shell is already
 in it, so run commands directly. For another directory's dev shell, use
 `direnv exec <dir> <command>`. The justfile is the command interface: `just test`,
-`just lint`, `just conformance`, `just bench`, `just ci`, and `just regen`.
+`just lint`, `just conformance`, `just test-zig`, `just bench`, `just ci`, and
+`just regen`.
 Run `just fmt` before you commit.
 
 Tests run under testingx, the org's test runner, a lazy dependency. Every
 `addTest` carries `.test_runner = .{ .path = dep.path("src/runner.zig"), .mode = .simple }`.
-The UCD conformance tests read their data at runtime from the directory in the
-`build_options.conformance_dir` option. Without `-Dconformance` they skip;
-`just conformance` sets it, and `just ci` runs it.
+
+`just test` builds with bs, the org's Debug-only Zig compiler, pinned in
+`nix/bs.nix`. An edit costs well under a second, so run it after every change.
+Tests never build in a release mode; bs refuses a step that does. `just ci` runs
+the tests with zig too, so a bs bug cannot hide one of ours. When the two
+disagree, reduce the case and report it to `baskingspot/bs`.
+
+`test/conformance.zig` runs the UCD's test files. `just test` embeds the
+excerpts in `test/data`, and `just conformance` embeds the complete files.
+Neither skips a test nor reads a file at runtime.
 
 Benchmarks live in `bench/bench.zig` and run through testingx's `addBench`.
 `just bench` builds the suite as fast. Benchmarks are not part of CI.
@@ -39,8 +47,9 @@ Benchmarks live in `bench/bench.zig` and run through testingx's `addBench`.
 files. The release, 18.0.0, is pinned by the URL and archive hash of the
 `ucd` dependency in `build.zig.zon`.
 
-- Do not edit `src/tables.zig` by hand. Run `just regen` after changing the
-  release, and commit the result.
+- Do not edit `src/tables.zig` or `test/data` by hand. Run `just regen` after
+  changing the release or a generator, and commit the result.
+  `tools/excerpt.zig` cuts `test/data`.
 - The table is committed on purpose: a consumer's build must not download the
   UCD or compile the generator. The `ucd` dependency is lazy, and only
   `just regen` and `just conformance` fetch it.

@@ -19,7 +19,12 @@
       ];
 
       perSystem =
-        { pkgs, config, ... }:
+        {
+          pkgs,
+          config,
+          system,
+          ...
+        }:
         {
           devShells.default = pkgs.mkShell {
             inputsFrom = [
@@ -28,7 +33,7 @@
             ];
 
             # Project-specific tools.
-            packages = with pkgs; [ ];
+            packages = [ (import ./nix/bs.nix { inherit pkgs system; }) ];
           };
         };
     };

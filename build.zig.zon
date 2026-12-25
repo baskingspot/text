@@ -4,15 +4,15 @@
     .fingerprint = 0x3b8ba7c7b9250d03, // Changing this has security and trust implications.
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
-        // The test runner. Lazy: only the root build uses it, and build.zig
-        // returns early for a consumer.
-        // The Unicode Character Database, 18.0.0. Only `zig build regen
-        // -Dregen` uses it; a consumer never fetches it.
+        // The Unicode Character Database, 18.0.0. Only `-Ducd` fetches it,
+        // for `regen` and `conformance`.
         .ucd = .{
             .url = "https://www.unicode.org/Public/18.0.0/ucd/UCD.zip",
             .hash = "N-V-__8AANHxWwIt4EQAd6ed2GJB3LAy6HBNZO-fmag0ZqR4",
             .lazy = true,
         },
+        // The test runner and the benchmark harness. Lazy: only the root build
+        // uses it, and build.zig returns early for a consumer.
         .testingx = .{
             .url = "https://baskingspot.dev/testingx/v0.6.0.tar.gz",
             .hash = "testingx-0.6.0-ib95-yaGAwC1_nvSTOk8ktbCgVfBtDAVTCjNKgXRxBeo",

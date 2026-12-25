@@ -10,6 +10,8 @@
         "src/segment.zig",
         "src/bidi.zig",
         "bench/bench.zig",
+        "test/conformance.zig",
+        "tools/excerpt.zig",
         "tools/gen.zig",
     },
     .rules = .{

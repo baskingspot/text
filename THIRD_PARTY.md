@@ -53,7 +53,9 @@ The generated table holds:
 The `sources` constant in `src/tables.zig` carries the SHA-256 of each input
 file, so the regenerated table names exactly what produced it.
 
-The UCD text files are not vendored. `just regen` fetches the release pinned
+`test/data` holds the break test files and excerpts of `NormalizationTest.txt`,
+`BidiTest.txt`, and `BidiCharacterTest.txt`, under the same license. The package
+does not include them. No other UCD text is vendored. `just regen` fetches the release pinned
 by the `ucd` dependency in `build.zig.zon`, verifies the archive hash, and runs
-the generator. A consumer of the package fetches neither the data nor the
+the generators. A consumer of the package fetches neither the data nor the
 generator.

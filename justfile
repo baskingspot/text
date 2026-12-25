@@ -5,32 +5,37 @@
 default:
     @just --list
 
-[doc("Unit tests: the module and the generator")]
+[doc("The tests, with excerpts of the UCD test files. Built by bs")]
 [group("test")]
 test:
-    zig build test --summary all
+    bs build test --summary all
 
-[doc("Fetch the UCD conformance files and run the tests against them")]
+[doc("Fetch the pinned UCD and run its complete test files. Built by bs")]
 [group("test")]
 conformance:
-    zig build test -Dconformance --summary all
+    bs build conformance -Ducd --summary all
+
+[doc("Everything test and conformance run, built by zig, so a bs bug cannot hide one of ours")]
+[group("test")]
+test-zig:
+    zig build test conformance -Ducd --summary all
 
 [doc("Run the benchmarks (fast). Extra args go to the benchmark binary")]
 [group("bench")]
 bench *ARGS:
     zig build bench -- {{ ARGS }}
 
-[doc("Fetch the pinned UCD and regenerate src/tables.zig. Commit the result")]
+[doc("Fetch the pinned UCD and rebuild src/tables.zig and test/data. Commit the result")]
 [group("data")]
 regen:
-    zig build regen -Dregen
+    bs build regen -Ducd
 
 [doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, ziglint fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
 [group("lint")]
 lint:
     ziglint
     baskingspot-lint src
-    ziglint fmt --check src tools bench build.zig build.zig.zon
+    ziglint fmt --check src test tools bench build.zig build.zig.zon
     nix fmt -- --ci
     oxfmt --check README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md .github .oxfmtrc.jsonc
     actionlint
@@ -40,11 +45,11 @@ lint:
 [doc("Format everything lint checks")]
 [group("lint")]
 fmt:
-    ziglint fmt src tools bench build.zig build.zig.zon
+    ziglint fmt src test tools bench build.zig build.zig.zon
     nix fmt
     oxfmt README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md .github .oxfmtrc.jsonc
     just --fmt
 
-[doc("Everything CI runs: the tests, lint, and conformance")]
+[doc("Everything CI runs: the tests, lint, and conformance, then the tests again with zig")]
 [group("ci")]
-ci: test lint conformance
+ci: test lint conformance test-zig

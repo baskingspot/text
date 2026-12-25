@@ -11,10 +11,6 @@
 //! `DerivedCoreProperties.txt`.
 
 const std = @import("std");
-const print = std.debug.print;
-const Io = std.Io;
-const Allocator = std.mem.Allocator;
-const build_options = @import("build_options");
 
 const tables = @import("tables.zig");
 
@@ -635,93 +631,4 @@ test "sentences" {
     var iterator = sentences(&.{ 'O', 'n', 'e', '.', ' ', 'T', 'w', 'o', '.' });
     try testing.expectEqualSlices(u21, &.{ 'O', 'n', 'e', '.', ' ' }, iterator.next().?);
     try testing.expectEqualSlices(u21, &.{ 'T', 'w', 'o', '.' }, iterator.next().?);
-}
-
-test "GraphemeBreakTest.txt" {
-    try runBreakTest("GraphemeBreakTest.txt", .grapheme);
-}
-
-test "WordBreakTest.txt" {
-    try runBreakTest("WordBreakTest.txt", .word);
-}
-
-test "SentenceBreakTest.txt" {
-    try runBreakTest("SentenceBreakTest.txt", .sentence);
-}
-
-const BreakKind = enum { grapheme, word, sentence };
-
-const BreakCase = struct {
-    code_points: []u21,
-    boundaries: []bool,
-};
-
-fn runBreakTest(name: []const u8, kind: BreakKind) !void {
-    const directory = build_options.conformance_dir;
-    if (directory.len == 0) return error.SkipZigTest;
-
-    const allocator = testing.allocator;
-    const path = try Io.Dir.path.join(allocator, &.{ directory, "auxiliary", name });
-    defer allocator.free(path);
-    const data = try Io.Dir.cwd().readFileAlloc(
-        testing.io,
-        path,
-        allocator,
-        .limited(64 << 20),
-    );
-    defer allocator.free(data);
-
-    var lines = std.mem.splitScalar(u8, data, '\n');
-    while (lines.next()) |raw| {
-        const line = std.mem.trim(u8, raw, " \r");
-        if (line.len == 0 or line[0] == '#' or line[0] == '@') continue;
-
-        const comment = std.mem.findScalar(u8, line, '#') orelse line.len;
-        const parsed = try parseBreakLine(allocator, line[0..comment]);
-        defer allocator.free(parsed.code_points);
-        defer allocator.free(parsed.boundaries);
-
-        for (parsed.boundaries, 0..) |expected, index| {
-            const actual = switch (kind) {
-                .grapheme => isGraphemeBoundary(parsed.code_points, index),
-                .word => isWordBoundary(parsed.code_points, index),
-                .sentence => isSentenceBoundary(parsed.code_points, index),
-            };
-            if (expected != actual) {
-                print(
-                    "{s}: boundary {d} expected {} got {} in {any}\n",
-                    .{ name, index, expected, actual, parsed.code_points },
-                );
-                return error.TestUnexpectedResult;
-            }
-        }
-    }
-}
-
-fn parseBreakLine(allocator: Allocator, text: []const u8) !BreakCase {
-    var code_points: std.ArrayList(u21) = .empty;
-    errdefer code_points.deinit(allocator);
-    var boundaries: std.ArrayList(bool) = .empty;
-    errdefer boundaries.deinit(allocator);
-
-    var boundary = true;
-    var tokens = std.mem.tokenizeAny(u8, text, " \t");
-    while (tokens.next()) |token| {
-        if (std.mem.eql(u8, token, "\u{00F7}")) {
-            boundary = true;
-        } else if (std.mem.eql(u8, token, "\u{00D7}")) {
-            boundary = false;
-        } else {
-            const cp = try std.fmt.parseInt(u21, token, 16);
-            try code_points.append(allocator, cp);
-            try boundaries.append(allocator, boundary);
-        }
-    }
-    // The trailing marker is the boundary after the last code point.
-    try boundaries.append(allocator, true);
-
-    return .{
-        .code_points = try code_points.toOwnedSlice(allocator),
-        .boundaries = try boundaries.toOwnedSlice(allocator),
-    };
 }

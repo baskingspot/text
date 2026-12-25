@@ -6,9 +6,7 @@
 //! the Hangul syllable algorithm.
 
 const std = @import("std");
-const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const build_options = @import("build_options");
 
 const tables = @import("tables.zig");
 
@@ -287,87 +285,4 @@ test "isNormalized" {
     try testing.expect(try isNormalized(testing.allocator, .nfc, &.{0x00C5}));
     try testing.expect(!try isNormalized(testing.allocator, .nfc, &.{ 'A', 0x030A }));
     try testing.expect(try isNormalized(testing.allocator, .nfd, &.{ 'A', 0x030A }));
-}
-
-test "NormalizationTest.txt" {
-    const directory = build_options.conformance_dir;
-    if (directory.len == 0) return error.SkipZigTest;
-
-    const allocator = testing.allocator;
-    const path = try Io.Dir.path.join(allocator, &.{ directory, "NormalizationTest.txt" });
-    defer allocator.free(path);
-    const data = try Io.Dir.cwd().readFileAlloc(
-        testing.io,
-        path,
-        allocator,
-        .limited(64 << 20),
-    );
-    defer allocator.free(data);
-
-    var lines = std.mem.splitScalar(u8, data, '\n');
-    while (lines.next()) |raw| {
-        const line = std.mem.trim(u8, raw, " \r");
-        if (line.len == 0 or line[0] == '#' or line[0] == '@') continue;
-
-        const comment = std.mem.findScalar(u8, line, '#') orelse line.len;
-        const body = line[0..comment];
-        var fields = std.mem.splitScalar(u8, body, ';');
-        var columns: [5][]u21 = undefined;
-        var count: usize = 0;
-        while (count < columns.len) : (count += 1) {
-            columns[count] = try parseSequence(allocator, fields.next() orelse "");
-        }
-        defer for (columns) |column| allocator.free(column);
-
-        const c1 = columns[0];
-        const c2 = columns[1];
-        const c3 = columns[2];
-        const c4 = columns[3];
-        const c5 = columns[4];
-
-        try expectNormalized(allocator, .nfc, c1, c2);
-        try expectNormalized(allocator, .nfc, c2, c2);
-        try expectNormalized(allocator, .nfc, c3, c2);
-        try expectNormalized(allocator, .nfc, c4, c4);
-        try expectNormalized(allocator, .nfc, c5, c4);
-
-        try expectNormalized(allocator, .nfd, c1, c3);
-        try expectNormalized(allocator, .nfd, c2, c3);
-        try expectNormalized(allocator, .nfd, c3, c3);
-        try expectNormalized(allocator, .nfd, c4, c5);
-        try expectNormalized(allocator, .nfd, c5, c5);
-
-        try expectNormalized(allocator, .nfkc, c1, c4);
-        try expectNormalized(allocator, .nfkc, c2, c4);
-        try expectNormalized(allocator, .nfkc, c3, c4);
-        try expectNormalized(allocator, .nfkc, c4, c4);
-        try expectNormalized(allocator, .nfkc, c5, c4);
-
-        try expectNormalized(allocator, .nfkd, c1, c5);
-        try expectNormalized(allocator, .nfkd, c2, c5);
-        try expectNormalized(allocator, .nfkd, c3, c5);
-        try expectNormalized(allocator, .nfkd, c4, c5);
-        try expectNormalized(allocator, .nfkd, c5, c5);
-    }
-}
-
-fn parseSequence(allocator: Allocator, text: []const u8) ![]u21 {
-    var out: std.ArrayList(u21) = .empty;
-    errdefer out.deinit(allocator);
-    var tokens = std.mem.tokenizeScalar(u8, text, ' ');
-    while (tokens.next()) |token| {
-        try out.append(allocator, try std.fmt.parseInt(u21, token, 16));
-    }
-    return out.toOwnedSlice(allocator);
-}
-
-fn expectNormalized(
-    allocator: Allocator,
-    form: Form,
-    input: []const u21,
-    expected: []const u21,
-) !void {
-    const actual = try normalize(allocator, form, input);
-    defer allocator.free(actual);
-    try testing.expectEqualSlices(u21, expected, actual);
 }

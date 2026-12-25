@@ -1,26 +1,26 @@
 const std = @import("std");
 
+const test_files = [_][]const u8{
+    "auxiliary/GraphemeBreakTest.txt",
+    "auxiliary/WordBreakTest.txt",
+    "auxiliary/SentenceBreakTest.txt",
+    "NormalizationTest.txt",
+    "BidiTest.txt",
+    "BidiCharacterTest.txt",
+};
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    // Registered before the lazy-dependency early return so the first
-    // configure pass knows the options.
-    const want_regen = b.option(
+    // An option, not only a step: asking for a lazy dependency fetches it, no
+    // matter which step runs. Registered before the early return for testingx
+    // so the first configure pass knows it.
+    const want_ucd = b.option(
         bool,
-        "regen",
-        "Fetch the UCD and regenerate src/tables.zig",
+        "ucd",
+        "Fetch the UCD and add the steps that need it: conformance and regen",
     ) orelse false;
-    const want_conformance = b.option(
-        bool,
-        "conformance",
-        "Fetch the UCD and run the conformance tests",
-    ) orelse false;
-    const conformance_dir = b.option(
-        []const u8,
-        "conformance-dir",
-        "Use a local UCD directory for the conformance tests",
-    ) orelse "";
 
     // The one exported module. `src/tables.zig` is generated and committed,
     // so a consumer's build graph stops here.
@@ -32,63 +32,42 @@ pub fn build(b: *std.Build) void {
 
     if (b.pkg_hash.len != 0) return;
 
-    // testingx provides the test runner. It is lazy because only the root
-    // build uses it.
-    const testingx = (b.dependencyLazy("testingx", .{ .target = target }) catch null) orelse return;
-
-    // The UCD is a lazy dependency. `regen` and `conformance` fetch it; a
-    // normal build and a consumer never do.
-    const needs_ucd = want_regen or (want_conformance and conformance_dir.len == 0);
-    const ucd: ?*std.Build.Dependency = if (needs_ucd)
-        (b.dependencyLazy("ucd", .{}) catch null) orelse return
-    else
-        null;
-
-    // The conformance tests read their files at runtime. An empty path skips
-    // them. `-Dconformance-dir` overrides the fetched release.
-    const build_options = b.addOptions();
-    if (conformance_dir.len != 0) {
-        build_options.addOption([]const u8, "conformance_dir", conformance_dir);
-    } else if (want_conformance) {
-        build_options.addOptionPathDirectory("conformance_dir", ucd.?.path("."));
-    } else {
-        build_options.addOption([]const u8, "conformance_dir", "");
-    }
-    mod.addOptions("build_options", build_options);
+    // testingx provides the test runner and the benchmark harness. It is lazy
+    // because only the root build uses it.
+    const testingx = b.dependencyLazy("testingx", .{ .target = target }) catch return;
     const runner: std.Build.Step.Compile.TestRunner = .{
         .path = testingx.path("src/runner.zig"),
         .mode = .simple,
     };
 
-    const test_step = b.step("test", "Run the unit tests");
+    const test_step = b.step("test", "Run the tests");
 
     const mod_tests = b.addTest(.{ .root_module = mod, .test_runner = runner });
-    const run_mod_tests = b.addRunArtifact(mod_tests);
-    test_step.dependOn(&run_mod_tests.step);
+    test_step.dependOn(&b.addRunArtifact(mod_tests).step);
 
-    // The generator's parser tests. `just regen` runs the generator itself
-    // against the UCD; the build never needs the data files.
     const gen_exe = b.addExecutable(.{
         .name = "gen",
         .root_module = b.createModule(.{
             .root_source_file = b.path("tools/gen.zig"),
             .target = b.graph.host,
-            .optimize = .fast,
         }),
     });
-    const gen_tests = b.addTest(.{
-        .root_module = gen_exe.root_module,
-        .test_runner = runner,
-    });
+    const gen_tests = b.addTest(.{ .root_module = gen_exe.root_module, .test_runner = runner });
     test_step.dependOn(&b.addRunArtifact(gen_tests).step);
 
-    // Benchmarks. testingx's addBench builds the suite as a fast executable. The
-    // dependency is lazy, so a consumer never fetches it.
+    const excerpt_tests = addConformance(b, mod, runner);
+    for (test_files) |file| {
+        const name = std.Io.Dir.path.basename(file);
+        excerpt_tests.root_module.addAnonymousImport(name, .{
+            .root_source_file = b.path(b.fmt("test/data/{s}", .{name})),
+        });
+    }
+    test_step.dependOn(&b.addRunArtifact(excerpt_tests).step);
+
     if (b.lazyImport(@This(), "testingx")) |testingx_build| {
-        const bench_dep = (b.dependencyLazy("testingx", .{ .target = target }) catch null).?;
         const run_bench = testingx_build.addBench(b, .{
             .name = "bench-text",
-            .module = bench_dep.module("testingx"),
+            .module = testingx.module("testingx"),
             .root_source_file = b.path("bench/bench.zig"),
             .imports = &.{.{ .name = "text", .module = mod }},
         });
@@ -97,15 +76,55 @@ pub fn build(b: *std.Build) void {
         bench_step.dependOn(&run_bench.step);
     }
 
-    if (want_regen) {
-        const gen = b.addRunArtifact(gen_exe);
-        gen.setCwd(b.path("."));
-        gen.addArg("--out");
-        gen.addArg("src/tables.zig");
-        gen.addDirectoryArg(ucd.?.path("."));
-        const format = b.addSystemCommand(&.{ b.graph.zig_exe, "fmt", "src/tables.zig" });
-        format.step.dependOn(&gen.step);
-        const regen = b.step("regen", "Regenerate src/tables.zig from the pinned UCD");
-        regen.dependOn(&format.step);
+    if (!want_ucd) return;
+    const ucd = b.dependencyLazy("ucd", .{}) catch return;
+
+    const conformance_tests = addConformance(b, mod, runner);
+    for (test_files) |file| {
+        conformance_tests.root_module.addAnonymousImport(std.Io.Dir.path.basename(file), .{
+            .root_source_file = ucd.path(file),
+        });
     }
+    const conformance_step = b.step("conformance", "Run the complete UCD test files");
+    conformance_step.dependOn(&b.addRunArtifact(conformance_tests).step);
+
+    const gen = b.addRunArtifact(gen_exe);
+    gen.setCwd(b.path("."));
+    gen.addArgs(&.{ "--out", "src/tables.zig" });
+    gen.addDirectoryArg(ucd.path("."));
+    const format = b.addSystemCommand(&.{ b.graph.zig_exe, "fmt", "src/tables.zig" });
+    format.step.dependOn(&gen.step);
+
+    const excerpt = b.addRunArtifact(b.addExecutable(.{
+        .name = "excerpt",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/excerpt.zig"),
+            .target = b.graph.host,
+        }),
+    }));
+    excerpt.setCwd(b.path("."));
+    excerpt.addDirectoryArg(ucd.path("."));
+    excerpt.addArg("test/data");
+
+    const regen = b.step("regen", "Rebuild src/tables.zig and test/data from the pinned UCD");
+    regen.dependOn(&format.step);
+    regen.dependOn(&excerpt.step);
+}
+
+/// The conformance tests with the package under test. The caller adds the test
+/// files.
+fn addConformance(
+    b: *std.Build,
+    mod: *std.Build.Module,
+    runner: std.Build.Step.Compile.TestRunner,
+) *std.Build.Step.Compile {
+    return b.addTest(.{
+        .name = "conformance",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("test/conformance.zig"),
+            .target = mod.resolved_target,
+            .imports = &.{.{ .name = "text", .module = mod }},
+        }),
+        .test_runner = runner,
+    });
 }
