@@ -210,6 +210,11 @@ const Line = struct {
     fn field(self: Line, index: usize) ![]const u8 {
         return if (index < self.len) self.fields[index] else error.MissingField;
     }
+
+    /// The code point of a line in a file that has no ranges.
+    fn codePoint(self: Line) !u21 {
+        return if (self.first == self.last) self.first else error.UnexpectedRange;
+    }
 };
 
 const Lines = struct {
@@ -223,6 +228,9 @@ const Lines = struct {
         while (self.lines.next()) |raw| {
             errdefer std.debug.print("gen: {s}\n", .{raw});
             const default = std.mem.cutPrefix(u8, raw, "# @missing:");
+            if (default == null and std.mem.find(u8, raw, "@missing:") != null) {
+                return error.BadDefault;
+            }
             const text = default orelse raw;
             const body = text[0 .. std.mem.findScalar(u8, text, '#') orelse text.len];
             if (std.mem.trim(u8, body, " \t\r").len == 0) continue;
@@ -288,6 +296,8 @@ fn parseProperty(
     // Every code point needs a value, from a default at the least.
     const unset = std.math.maxInt(u16);
     @memset(values, unset);
+    const assigned = try arena.alloc(bool, code_points);
+    @memset(assigned, false);
     var found: std.array_hash_map.String(void) = .empty;
     var past_defaults = false;
 
@@ -296,12 +306,17 @@ fn parseProperty(
         if (name) |wanted| {
             if (!std.mem.eql(u8, try line.field(0), wanted)) continue;
         }
-        var value = try line.field(@intFromBool(name != null));
+        const index = @intFromBool(name != null);
+        var value = try line.field(index);
+        if (line.len != @as(usize, index) + 1) return error.UnexpectedField;
         if (line.missing) {
             if (past_defaults) return error.DefaultAfterData;
             if (aliases) |map| value = map.get(value) orelse return error.UnknownAlias;
         } else {
             past_defaults = true;
+            const range = assigned[line.first .. @as(usize, line.last) + 1];
+            if (std.mem.findScalar(bool, range, true) != null) return error.TwoValues;
+            @memset(range, true);
         }
         const entry = try found.getOrPut(arena, value);
         @memset(values[line.first .. @as(usize, line.last) + 1], @intCast(entry.index));
@@ -344,6 +359,7 @@ fn parseSet(arena: Allocator, data: []const u8, name: []const u8) ![]const bool 
     while (try lines.next()) |line| {
         if (!std.mem.eql(u8, try line.field(0), name)) continue;
         if (line.missing) return error.UnexpectedDefault;
+        if (line.len != 1) return error.UnexpectedField;
         @memset(set[line.first .. @as(usize, line.last) + 1], true);
         found = true;
     }
@@ -379,7 +395,7 @@ fn parseUnicodeData(arena: Allocator, data: []const u8) !UnicodeData {
     var previous: ?u21 = null;
     var lines: Lines = .init(data);
     while (try lines.next()) |line| {
-        const cp = line.first;
+        const cp = try line.codePoint();
         if (previous) |last| if (cp <= last) return error.OutOfOrder;
 
         // `<..., First>` and `<..., Last>` lines give one range.
@@ -388,8 +404,8 @@ fn parseUnicodeData(arena: Allocator, data: []const u8) !UnicodeData {
         if (std.mem.endsWith(u8, name, ", First>")) {
             const last = try lines.next() orelse return error.UnfinishedRange;
             if (!std.mem.endsWith(u8, last.fields[0], ", Last>")) return error.UnfinishedRange;
-            end = last.first;
-        }
+            end = try last.codePoint();
+        } else if (std.mem.endsWith(u8, name, ", Last>")) return error.UnfinishedRange;
         previous = end;
 
         const index = for (category_names, 0..) |candidate, index| {
@@ -463,18 +479,22 @@ fn parseSpecialCasing(arena: Allocator, data: []const u8) !SpecialCasing {
 
     var lines: Lines = .init(data);
     while (try lines.next()) |line| {
-        const conditions = try line.field(3);
-        // A conditional line has one more field, before the trailing `;`.
-        if (line.len == 5) {
+        const cp = try line.codePoint();
+        // A conditional line has one more field. Both kinds end with a `;`.
+        const conditional = line.len == 5;
+        if (!conditional and line.len != 4) return error.UnexpectedField;
+        if (line.fields[line.len - 1].len != 0) return error.UnexpectedField;
+        if (conditional) {
+            const conditions = line.fields[3];
+            if (conditions.len == 0) return error.UnknownCondition;
             if (std.ascii.isLower(conditions[0])) continue;
-            const known = line.first == 0x03A3 and
+            const known = cp == 0x03A3 and
                 std.mem.eql(u8, conditions, "Final_Sigma") and
                 std.mem.eql(u8, line.fields[0], "03C2");
             if (!known) return error.UnknownCondition;
             final_sigma = true;
             continue;
         }
-        const cp = line.first;
         try lower.append(arena, .{ .cp = cp, .to = try parseSequence(line.fields[0]) });
         try title.append(arena, .{ .cp = cp, .to = try parseSequence(line.fields[1]) });
         try upper.append(arena, .{ .cp = cp, .to = try parseSequence(line.fields[2]) });
@@ -493,12 +513,16 @@ fn parseCaseFolding(arena: Allocator, data: []const u8) !Folds {
     var full: std.ArrayList(FullMapping) = .empty;
     var lines: Lines = .init(data);
     while (try lines.next()) |line| {
+        const cp = try line.codePoint();
         const status = try line.field(0);
         const to = try parseSequence(try line.field(1));
         if (status.len != 1) return error.UnknownStatus;
         switch (status[0]) {
-            'C', 'S' => simple[line.first] = to[0],
-            'F' => try full.append(arena, .{ .cp = line.first, .to = to }),
+            'C', 'S' => {
+                if (to[1] != 0) return error.SequenceTooLong;
+                simple[cp] = to[0];
+            },
+            'F' => try full.append(arena, .{ .cp = cp, .to = to }),
             // The Turkic mappings are language-specific.
             'T' => {},
             else => return error.UnknownStatus,
@@ -676,7 +700,6 @@ fn writeGrapheme(
     incb: Property,
     pictographic: []const bool,
 ) !void {
-    if (grapheme.names.len > 16 or incb.names.len > 4) return error.TooManyValues;
     const values = try arena.alloc(u8, code_points);
     for (values, grapheme.values, incb.values, pictographic) |*value, class, conjunct, member| {
         value.* = @intCast(class | conjunct << 4 | @as(u16, @intFromBool(member)) << 6);
@@ -699,7 +722,6 @@ const Case = struct {
 /// Simple mappings are distances, which repeat far more than their targets do.
 fn writeCase(arena: Allocator, w: *Writer, cases: [4]Case) !void {
     var deltas: std.array_hash_map.Auto(i32, void) = .empty;
-    try deltas.put(arena, 0, {});
     for (cases) |case| {
         const values = try arena.alloc(u8, code_points);
         for (case.simple, values, 0..) |to, *value, cp| {
@@ -828,15 +850,15 @@ fn writeBrackets(
     var previous: u21 = 0;
     var lines: Lines = .init(data);
     while (try lines.next()) |line| {
-        if (line.first <= previous) return error.OutOfOrder;
-        previous = line.first;
+        const cp = try line.codePoint();
+        if (cp <= previous) return error.OutOfOrder;
+        previous = cp;
         const pair = try parseCodePoint(try line.field(0));
         const kind = try line.field(1);
         if (std.mem.eql(u8, kind, "o")) {
-            try opening.append(arena, .{ line.first, canonical.get(pair) orelse pair });
+            try opening.append(arena, .{ cp, canonical.get(pair) orelse pair });
         } else if (std.mem.eql(u8, kind, "c")) {
-            const name = canonical.get(line.first) orelse line.first;
-            try closing.append(arena, .{ line.first, name });
+            try closing.append(arena, .{ cp, canonical.get(cp) orelse cp });
         } else return error.UnknownBracketType;
     }
     if (opening.items.len == 0 or opening.items.len != closing.items.len) {
@@ -858,7 +880,7 @@ fn writeMirrors(arena: Allocator, w: *Writer, data: []const u8) !void {
     while (try lines.next()) |line| {
         // The default is `<none>`.
         if (line.missing) continue;
-        mirrors[line.first] = try parseCodePoint(try line.field(0));
+        mirrors[try line.codePoint()] = try parseCodePoint(try line.field(0));
     }
     var rows: std.ArrayList([2]u21) = .empty;
     for (mirrors, 0..) |to, cp| {
@@ -932,25 +954,51 @@ test "a file that changes shape is an error" {
     defer arena.deinit();
     const allocator = arena.allocator();
 
-    try testing.expectError(error.NoDefault, parseProperty(allocator, "0041 ; Latin", null, null));
-    try testing.expectError(error.DefaultAfterData, parseProperty(allocator,
-        \\0041 ; Latin
-        \\# @missing: 0000..10FFFF; Unknown
-    , null, null));
+    for ([_]struct { anyerror, []const u8 }{
+        .{ error.NoDefault, "0041 ; Latin" },
+        .{ error.DefaultAfterData, "0041 ; Latin\n# @missing: 0000..10FFFF; Unknown" },
+        .{ error.BadDefault, "#  @missing: 0000..10FFFF; Unknown" },
+        .{ error.UnexpectedField, "# @missing: 0000..10FFFF; Unknown\n0041 ; Latin ; No" },
+        .{ error.TwoValues, "0000..10FFFF ; Latin\n0041 ; Greek" },
+        .{ error.BadRange, "0042..0041 ; Latin" },
+        .{ error.BadCodePoint, "110000 ; Latin" },
+    }) |case| {
+        try testing.expectError(case[0], parseProperty(allocator, case[1], null, null));
+    }
     try testing.expectError(error.MissingProperty, parseSet(allocator, "0041 ; Cased", "ID_Start"));
+    try testing.expectError(
+        error.UnexpectedField,
+        parseSet(allocator, "0041 ; ID_Start ; No", "ID_Start"),
+    );
     try testing.expectError(error.MissingVersion, parseVersion("# Scripts-18.0.0.txt\n"));
-    try testing.expectError(error.UnfinishedRange, parseUnicodeData(
-        allocator,
-        "3400;<CJK Ideograph Extension A, First>;Lo;0;L;;;;;N;;;;;",
-    ));
-    try testing.expectError(error.UnknownCategory, parseUnicodeData(
-        allocator,
-        "0041;LATIN CAPITAL LETTER A;Xx;0;L;;;;;N;;;;0061;",
-    ));
-    try testing.expectError(error.UnknownCondition, parseSpecialCasing(
-        allocator,
-        "0049; 0131; 0049; 0049; After_I; # LATIN CAPITAL LETTER I",
-    ));
+
+    for ([_]struct { anyerror, []const u8 }{
+        .{ error.UnfinishedRange, "3400;<Ideograph, First>;Lo;0;L;;;;;N;;;;;" },
+        .{ error.UnfinishedRange, "4DBF;<Ideograph, Last>;Lo;0;L;;;;;N;;;;;" },
+        .{ error.UnexpectedRange, "3400..4DBF;Ideograph;Lo;0;L;;;;;N;;;;;" },
+        .{ error.UnknownCategory, "0041;LATIN CAPITAL LETTER A;Xx;0;L;;;;;N;;;;0061;" },
+        .{ error.OutOfOrder, "0021;A;Po;0;ON;;;;;N;;;;;\n0021;B;Po;0;ON;;;;;N;;;;;" },
+    }) |case| {
+        try testing.expectError(case[0], parseUnicodeData(allocator, case[1]));
+    }
+
+    for ([_]struct { anyerror, []const u8 }{
+        .{ error.UnknownCondition, "0049; 0131; 0049; 0049; After_I;" },
+        // The file says that a parser must expect more fields.
+        .{ error.UnexpectedField, "0049; 0131; 0049; 0049; tr Not_Before_Dot; x;" },
+        .{ error.UnexpectedField, "0049; 0131; 0049; 0049; tr Not_Before_Dot" },
+        .{ error.UnexpectedField, "0049; 0131; 0049; 0049; tr" },
+        .{ error.EmptySequence, "0049; ; 0049; 0049;" },
+        .{ error.MissingFinalSigma, "00DF; 00DF; 0053 0073; 0053 0053;" },
+    }) |case| {
+        try testing.expectError(case[0], parseSpecialCasing(allocator, case[1]));
+    }
+
+    try testing.expectError(
+        error.SequenceTooLong,
+        parseCaseFolding(allocator, "0041; C; 0062 0061;"),
+    );
+    try testing.expectError(error.UnknownStatus, parseCaseFolding(allocator, "0041; X; 0061;"));
 }
 
 test "UnicodeData.txt gives ranges, mappings, and decompositions" {
