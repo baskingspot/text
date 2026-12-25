@@ -55,14 +55,14 @@ pub fn build(b: *std.Build) void {
     const gen_tests = b.addTest(.{ .root_module = gen_exe.root_module, .test_runner = runner });
     test_step.dependOn(&b.addRunArtifact(gen_tests).step);
 
-    const excerpt_tests = addConformance(b, mod, runner);
+    const api_tests = addTests(b, "test/root.zig", mod, runner);
     for (test_files) |file| {
         const name = std.Io.Dir.path.basename(file);
-        excerpt_tests.root_module.addAnonymousImport(name, .{
+        api_tests.root_module.addAnonymousImport(name, .{
             .root_source_file = b.path(b.fmt("test/data/{s}", .{name})),
         });
     }
-    test_step.dependOn(&b.addRunArtifact(excerpt_tests).step);
+    test_step.dependOn(&b.addRunArtifact(api_tests).step);
 
     // The benchmarks need their own optimized copy of the module: Zig keeps
     // each module's mode, and `mod` is Debug unless `-Doptimize` says not.
@@ -88,7 +88,7 @@ pub fn build(b: *std.Build) void {
     if (!want_ucd) return;
     const ucd = b.dependencyLazy("ucd", .{}) catch return;
 
-    const conformance_tests = addConformance(b, mod, runner);
+    const conformance_tests = addTests(b, "test/conformance.zig", mod, runner);
     for (test_files) |file| {
         conformance_tests.root_module.addAnonymousImport(std.Io.Dir.path.basename(file), .{
             .root_source_file = ucd.path(file),
@@ -120,17 +120,17 @@ pub fn build(b: *std.Build) void {
     regen.dependOn(&excerpt.step);
 }
 
-/// The conformance tests with the package under test. The caller adds the test
-/// files.
-fn addConformance(
+/// Tests that import the package as its users do. The caller adds the files
+/// they embed.
+fn addTests(
     b: *std.Build,
+    root: []const u8,
     mod: *std.Build.Module,
     runner: std.Build.Step.Compile.TestRunner,
 ) *std.Build.Step.Compile {
     return b.addTest(.{
-        .name = "conformance",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("test/conformance.zig"),
+            .root_source_file = b.path(root),
             .target = mod.resolved_target,
             .imports = &.{.{ .name = "text", .module = mod }},
         }),
