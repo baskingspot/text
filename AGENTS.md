@@ -36,7 +36,9 @@ disagree, reduce the case and report it to `baskingspot/bs`.
 
 `test/conformance.zig` runs the UCD's test files. `just test` embeds the
 excerpts in `test/data`, and `just conformance` embeds the complete files.
-Neither skips a test nor reads a file at runtime.
+Neither skips a test nor reads a file at runtime. `just conformance` also runs
+`test/ucd.zig`, which compares every property of every code point with the raw
+UCD, parsed independently of the generator.
 
 Benchmarks live in `bench/bench.zig` and run through testingx's `addBench`.
 `just bench` builds the suite as fast. Benchmarks are not part of CI.

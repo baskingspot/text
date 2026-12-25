@@ -9,6 +9,25 @@ const test_files = [_][]const u8{
     "BidiCharacterTest.txt",
 };
 
+/// What `test/ucd.zig` compares the package with.
+const data_files = [_][]const u8{
+    "BidiMirroring.txt",
+    "Blocks.txt",
+    "CaseFolding.txt",
+    "CompositionExclusions.txt",
+    "DerivedCoreProperties.txt",
+    "NormalizationTest.txt",
+    "PropList.txt",
+    "Scripts.txt",
+    "SpecialCasing.txt",
+    "UnicodeData.txt",
+    "auxiliary/GraphemeBreakProperty.txt",
+    "auxiliary/SentenceBreakProperty.txt",
+    "auxiliary/WordBreakProperty.txt",
+    "emoji/emoji-data.txt",
+    "extracted/DerivedBidiClass.txt",
+};
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -95,14 +114,24 @@ pub fn build(b: *std.Build) void {
     if (!want_ucd) return;
     const ucd = b.dependencyLazy("ucd", .{}) catch return;
 
-    const conformance_tests = addTests(b, "test/conformance.zig", mod, runner);
-    for (test_files) |file| {
-        conformance_tests.root_module.addAnonymousImport(std.Io.Dir.path.basename(file), .{
-            .root_source_file = ucd.path(file),
-        });
+    const conformance_step = b.step(
+        "conformance",
+        "Run the complete UCD test files, and compare every property with the UCD",
+    );
+    const suites = [_]struct { []const u8, []const []const u8 }{
+        .{ "test/conformance.zig", &test_files },
+        .{ "test/ucd.zig", &data_files },
+    };
+    for (suites) |suite| {
+        const root, const files = suite;
+        const tests = addTests(b, root, mod, runner);
+        for (files) |file| {
+            tests.root_module.addAnonymousImport(std.Io.Dir.path.basename(file), .{
+                .root_source_file = ucd.path(file),
+            });
+        }
+        conformance_step.dependOn(&b.addRunArtifact(tests).step);
     }
-    const conformance_step = b.step("conformance", "Run the complete UCD test files");
-    conformance_step.dependOn(&b.addRunArtifact(conformance_tests).step);
 
     const gen = b.addRunArtifact(gen_exe);
     gen.setCwd(b.path("."));

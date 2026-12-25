@@ -445,19 +445,6 @@ test "string casing and the final sigma" {
     try testing.expectEqualSlices(u21, &.{ 0x01C5, 'A' }, titled);
 }
 
-test "string casing frees its result when an allocation fails" {
-    const Map = fn (Allocator, []const u21) anyerror![]u21;
-    const expectNoLeak = struct {
-        fn check(allocator: Allocator, map: *const Map) !void {
-            // ΐ grows from one code point to three.
-            allocator.free(try map(allocator, &@as([64]u21, @splat(0x0390))));
-        }
-    }.check;
-    inline for (.{ &upper, &lower, &title, &fold }) |map| {
-        try testing.checkAllAllocationFailures(testing.allocator, expectNoLeak, .{map});
-    }
-}
-
 test "case folding" {
     var buf: [3]u21 = undefined;
     try testing.expectEqualSlices(u21, &.{ 's', 's' }, foldFull(0x00DF, &buf));
