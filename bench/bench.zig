@@ -1,8 +1,8 @@
 //! Benchmarks for text. Run with `just bench` (fast).
 //!
 //! Property lookups run over a deterministic sample of code points from the
-//! whole range. Segmentation, normalization, casing, and bidi run over the
-//! same mixed UTF-8 corpus compiled into this file.
+//! whole range. The algorithms run over a text in mixed scripts and over plain
+//! ASCII, both compiled into this file.
 //!
 //! Output is the testingx benchmark format, so `benchstat` compares runs.
 
@@ -10,26 +10,48 @@ const std = @import("std");
 
 const testingx = @import("testingx");
 const text = @import("text");
+const bidi = text.bidi;
+const normalize = text.normalize;
+const segment = text.segment;
+const unicode = text.unicode;
 
 pub fn benchmarkMain(b: *testingx.B) !void {
-    try b.add("Unicode/Category", benchmarkCategory);
-    try b.add("Unicode/Script", benchmarkScript);
-    try b.add("Unicode/Block", benchmarkBlock);
-    try b.add("Unicode/ToUpper", benchmarkToUpper);
-    try b.add("Unicode/Combined", benchmarkCombined);
-    try b.add("Segment/Graphemes", benchmarkGraphemes);
-    try b.add("Segment/Words", benchmarkWords);
-    try b.add("Segment/Sentences", benchmarkSentences);
-    try b.add("Normalize/NFC", benchmarkNfc);
-    try b.add("Normalize/NFD", benchmarkNfd);
-    try b.add("Normalize/NFKC", benchmarkNfkc);
-    try b.add("Case/Upper", benchmarkUpper);
-    try b.add("Case/Lower", benchmarkLower);
-    try b.add("Case/Fold", benchmarkFold);
-    try b.add("Bidi/Resolve", benchmarkBidi);
+    try b.add("Unicode/Category", lookups(.{unicode.category}));
+    try b.add("Unicode/Script", lookups(.{unicode.script}));
+    try b.add("Unicode/Block", lookups(.{unicode.block}));
+    try b.add("Unicode/ToUpper", lookups(.{unicode.toUpper}));
+    try b.add("Unicode/Combined", lookups(.{
+        unicode.category, unicode.script, unicode.block, unicode.toUpper,
+    }));
+
+    try b.add("Segment/Graphemes", segments(segment.graphemes, mixed));
+    try b.add("Segment/Words", segments(segment.words, mixed));
+    try b.add("Segment/Sentences", segments(segment.sentences, mixed));
+    try b.add("Normalize/NFC", mapping(nfc, mixed ++ normalization_text));
+    try b.add("Normalize/NFD", mapping(nfd, mixed ++ normalization_text));
+    try b.add("Normalize/NFKC", mapping(nfkc, mixed ++ normalization_text));
+    try b.add("Case/Upper", mapping(unicode.upper, case_text));
+    try b.add("Case/Lower", mapping(unicode.lower, case_text));
+    try b.add("Case/Fold", mapping(unicode.fold, case_text));
+    try b.add("Bidi/Resolve", resolve(bidi_text));
+
+    try b.add("ASCII/Graphemes", segments(segment.graphemes, ascii));
+    try b.add("ASCII/Words", segments(segment.words, ascii));
+    try b.add("ASCII/Sentences", segments(segment.sentences, ascii));
+    try b.add("ASCII/NFC", mapping(nfc, ascii));
+    try b.add("ASCII/Upper", mapping(unicode.upper, ascii));
+    try b.add("ASCII/Bidi", resolve(ascii_line));
 }
 
 const samples_len = 64 * 1024;
+
+const mixed = repeat(mixed_utf8);
+const ascii = repeat(ascii_line);
+
+fn repeat(comptime line: []const u8) []const u8 {
+    const lines: [256][line.len]u8 = comptime @splat(line[0..line.len].*);
+    return comptime @ptrCast(&lines);
+}
 
 const mixed_utf8 =
     "The quick brown fox jumps over the lazy dog. 0123456789\n" ++
@@ -42,6 +64,21 @@ const mixed_utf8 =
     "한글, 조선어, 서울.\n" ++
     "漢字, 日本語, 中文.\n" ++
     "👩🏽‍🚀🇨🇭👨🏻‍🍼🏳️‍🌈\n";
+
+const ascii_line =
+    "The quick brown fox (jumps) over the lazy dog. It can't be 3.14, she said.\n";
+
+const normalization_text =
+    "A\u{030A} \u{00C5} café naïve ﬁ ǆ ẛ ﬃ \u{212B} \u{1E0A} \u{1E0C}" ++
+    " \u{AC01} \u{D55C} \u{1100}\u{1161}\u{11A8}" ++
+    " \u{03D3} \u{03D4} \u{1F82} \u{FDFA}";
+
+const case_text = "Straße GROSSẞ İIıi Σίσυφος ОН она ǅ ǆ Ǆ";
+
+const bidi_text =
+    "Hello עולם, هذا نص عربي، and a little more English. " ++
+    "אבגד (efgh) [ijkl] مرحبا 1234. " ++
+    "👩🏽‍🚀 mixed with 👨🏻‍🍼 and more.";
 
 fn sampleCodePoints(allocator: std.mem.Allocator) ![]u21 {
     const code_points = try allocator.alloc(u21, samples_len);
@@ -64,248 +101,92 @@ fn decode(allocator: std.mem.Allocator, bytes: []const u8) ![]u21 {
     return out.toOwnedSlice(allocator);
 }
 
-fn mixedCorpus(allocator: std.mem.Allocator) ![]u8 {
-    var out: std.ArrayList(u8) = .empty;
-    errdefer out.deinit(allocator);
-    var index: usize = 0;
-    while (index < 256) : (index += 1) {
-        try out.appendSlice(allocator, mixed_utf8);
-    }
-    return out.toOwnedSlice(allocator);
-}
+/// Look up every property of `properties` for each sampled code point.
+fn lookups(comptime properties: anytype) testingx.Function {
+    return struct {
+        fn run(b: *testingx.B) !void {
+            const code_points = try sampleCodePoints(b.allocator);
+            defer b.allocator.free(code_points);
+            b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
 
-fn benchmarkCategory(b: *testingx.B) !void {
-    const code_points = try sampleCodePoints(b.allocator);
-    defer b.allocator.free(code_points);
-    b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
-
-    var sink: usize = 0;
-    defer b.keepAlive(sink);
-    while (try b.loop()) {
-        for (code_points) |cp| sink +%= @backingInt(text.unicode.category(cp));
-    }
-}
-
-fn benchmarkScript(b: *testingx.B) !void {
-    const code_points = try sampleCodePoints(b.allocator);
-    defer b.allocator.free(code_points);
-    b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
-
-    var sink: usize = 0;
-    defer b.keepAlive(sink);
-    while (try b.loop()) {
-        for (code_points) |cp| sink +%= @backingInt(text.unicode.script(cp));
-    }
-}
-
-fn benchmarkBlock(b: *testingx.B) !void {
-    const code_points = try sampleCodePoints(b.allocator);
-    defer b.allocator.free(code_points);
-    b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
-
-    var sink: usize = 0;
-    defer b.keepAlive(sink);
-    while (try b.loop()) {
-        for (code_points) |cp| sink +%= @backingInt(text.unicode.block(cp));
-    }
-}
-
-fn benchmarkToUpper(b: *testingx.B) !void {
-    const code_points = try sampleCodePoints(b.allocator);
-    defer b.allocator.free(code_points);
-    b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
-
-    var sink: usize = 0;
-    defer b.keepAlive(sink);
-    while (try b.loop()) {
-        for (code_points) |cp| sink +%= text.unicode.toUpper(cp);
-    }
-}
-
-fn benchmarkCombined(b: *testingx.B) !void {
-    const code_points = try sampleCodePoints(b.allocator);
-    defer b.allocator.free(code_points);
-    b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
-
-    var sink: usize = 0;
-    defer b.keepAlive(sink);
-    while (try b.loop()) {
-        for (code_points) |cp| {
-            sink +%= @backingInt(text.unicode.category(cp));
-            sink +%= @backingInt(text.unicode.script(cp));
-            sink +%= @backingInt(text.unicode.block(cp));
-            sink +%= text.unicode.toUpper(cp);
+            var sink: usize = 0;
+            defer b.keepAlive(sink);
+            while (try b.loop()) {
+                for (code_points) |cp| {
+                    inline for (properties) |property| {
+                        const value = property(cp);
+                        sink +%= if (@TypeOf(value) == u21) value else @backingInt(value);
+                    }
+                }
+            }
         }
-    }
+    }.run;
 }
 
-fn benchmarkGraphemes(b: *testingx.B) !void {
-    const bytes = try mixedCorpus(b.allocator);
-    defer b.allocator.free(bytes);
-    const code_points = try decode(b.allocator, bytes);
-    defer b.allocator.free(code_points);
-    b.setBytes(@intCast(bytes.len));
+/// Iterate over the segments of `utf8`.
+fn segments(comptime iterate: anytype, comptime utf8: []const u8) testingx.Function {
+    return struct {
+        fn run(b: *testingx.B) !void {
+            const code_points = try decode(b.allocator, utf8);
+            defer b.allocator.free(code_points);
+            b.setBytes(utf8.len);
 
-    var sink: usize = 0;
-    defer b.keepAlive(sink);
-    while (try b.loop()) {
-        var iterator = text.segment.graphemes(code_points);
-        while (iterator.next()) |cluster| sink +%= cluster.len;
-    }
+            var sink: usize = 0;
+            defer b.keepAlive(sink);
+            while (try b.loop()) {
+                var iterator = iterate(code_points);
+                while (iterator.next()) |part| sink +%= part.len;
+            }
+        }
+    }.run;
 }
 
-fn benchmarkWords(b: *testingx.B) !void {
-    const bytes = try mixedCorpus(b.allocator);
-    defer b.allocator.free(bytes);
-    const code_points = try decode(b.allocator, bytes);
-    defer b.allocator.free(code_points);
-    b.setBytes(@intCast(bytes.len));
+/// Map `utf8` to a new string.
+fn mapping(comptime map: anytype, comptime utf8: []const u8) testingx.Function {
+    return struct {
+        fn run(b: *testingx.B) !void {
+            const code_points = try decode(b.allocator, utf8);
+            defer b.allocator.free(code_points);
+            b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
 
-    var sink: usize = 0;
-    defer b.keepAlive(sink);
-    while (try b.loop()) {
-        var iterator = text.segment.words(code_points);
-        while (iterator.next()) |word| sink +%= word.len;
-    }
+            var sink: usize = 0;
+            defer b.keepAlive(sink);
+            while (try b.loop()) {
+                const mapped = try map(b.allocator, code_points);
+                defer b.allocator.free(mapped);
+                sink +%= mapped.len;
+            }
+        }
+    }.run;
 }
 
-fn benchmarkSentences(b: *testingx.B) !void {
-    const bytes = try mixedCorpus(b.allocator);
-    defer b.allocator.free(bytes);
-    const code_points = try decode(b.allocator, bytes);
-    defer b.allocator.free(code_points);
-    b.setBytes(@intCast(bytes.len));
-
-    var sink: usize = 0;
-    defer b.keepAlive(sink);
-    while (try b.loop()) {
-        var iterator = text.segment.sentences(code_points);
-        while (iterator.next()) |sentence| sink +%= sentence.len;
-    }
+fn nfc(allocator: std.mem.Allocator, input: []const u21) ![]u21 {
+    return normalize.normalize(allocator, .nfc, input);
 }
 
-const normalization_corpus =
-    "A\u{030A} \u{00C5} café naïve ﬁ ǆ ẛ ﬃ \u{212B} \u{1E0A} \u{1E0C}" ++
-    " \u{AC01} \u{D55C} \u{1100}\u{1161}\u{11A8}" ++
-    " \u{03D3} \u{03D4} \u{1F82} \u{FDFA}";
-
-fn normalizationCodePoints(b: *testingx.B) ![]u21 {
-    const bytes = try mixedCorpus(b.allocator);
-    defer b.allocator.free(bytes);
-    const mixed = try decode(b.allocator, bytes);
-    defer b.allocator.free(mixed);
-    const extra = try decode(b.allocator, normalization_corpus);
-    defer b.allocator.free(extra);
-
-    const all = try b.allocator.alloc(u21, mixed.len + extra.len);
-    @memcpy(all[0..mixed.len], mixed);
-    @memcpy(all[mixed.len..], extra);
-    return all;
+fn nfd(allocator: std.mem.Allocator, input: []const u21) ![]u21 {
+    return normalize.normalize(allocator, .nfd, input);
 }
 
-fn benchmarkNfc(b: *testingx.B) !void {
-    const code_points = try normalizationCodePoints(b);
-    defer b.allocator.free(code_points);
-    b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
-
-    var sink: usize = 0;
-    defer b.keepAlive(sink);
-    while (try b.loop()) {
-        const normalized = try text.normalize.normalize(b.allocator, .nfc, code_points);
-        defer b.allocator.free(normalized);
-        sink +%= normalized.len;
-    }
+fn nfkc(allocator: std.mem.Allocator, input: []const u21) ![]u21 {
+    return normalize.normalize(allocator, .nfkc, input);
 }
 
-fn benchmarkNfd(b: *testingx.B) !void {
-    const code_points = try normalizationCodePoints(b);
-    defer b.allocator.free(code_points);
-    b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
+/// Resolve `utf8` as one paragraph.
+fn resolve(comptime utf8: []const u8) testingx.Function {
+    return struct {
+        fn run(b: *testingx.B) !void {
+            const code_points = try decode(b.allocator, utf8);
+            defer b.allocator.free(code_points);
+            b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
 
-    var sink: usize = 0;
-    defer b.keepAlive(sink);
-    while (try b.loop()) {
-        const normalized = try text.normalize.normalize(b.allocator, .nfd, code_points);
-        defer b.allocator.free(normalized);
-        sink +%= normalized.len;
-    }
-}
-
-fn benchmarkNfkc(b: *testingx.B) !void {
-    const code_points = try normalizationCodePoints(b);
-    defer b.allocator.free(code_points);
-    b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
-
-    var sink: usize = 0;
-    defer b.keepAlive(sink);
-    while (try b.loop()) {
-        const normalized = try text.normalize.normalize(b.allocator, .nfkc, code_points);
-        defer b.allocator.free(normalized);
-        sink +%= normalized.len;
-    }
-}
-
-fn caseCorpus(b: *testingx.B) ![]u21 {
-    return decode(b.allocator, "Straße GROSSẞ İIıi Σίσυφος ОН она ǅ ǆ Ǆ");
-}
-
-fn benchmarkUpper(b: *testingx.B) !void {
-    const code_points = try caseCorpus(b);
-    defer b.allocator.free(code_points);
-    b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
-
-    var sink: usize = 0;
-    defer b.keepAlive(sink);
-    while (try b.loop()) {
-        const mapped = try text.unicode.upper(b.allocator, code_points);
-        defer b.allocator.free(mapped);
-        sink +%= mapped.len;
-    }
-}
-
-fn benchmarkLower(b: *testingx.B) !void {
-    const code_points = try caseCorpus(b);
-    defer b.allocator.free(code_points);
-    b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
-
-    var sink: usize = 0;
-    defer b.keepAlive(sink);
-    while (try b.loop()) {
-        const mapped = try text.unicode.lower(b.allocator, code_points);
-        defer b.allocator.free(mapped);
-        sink +%= mapped.len;
-    }
-}
-
-fn benchmarkFold(b: *testingx.B) !void {
-    const code_points = try caseCorpus(b);
-    defer b.allocator.free(code_points);
-    b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
-
-    var sink: usize = 0;
-    defer b.keepAlive(sink);
-    while (try b.loop()) {
-        const mapped = try text.unicode.fold(b.allocator, code_points);
-        defer b.allocator.free(mapped);
-        sink +%= mapped.len;
-    }
-}
-
-const bidi_text =
-    "Hello עולם, هذا نص عربي، and a little more English. " ++
-    "אבגד (efgh) [ijkl] مرحبا 1234. " ++
-    "👩🏽‍🚀 mixed with 👨🏻‍🍼 and more.";
-
-fn benchmarkBidi(b: *testingx.B) !void {
-    const code_points = try decode(b.allocator, bidi_text);
-    defer b.allocator.free(code_points);
-    b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
-
-    var sink: usize = 0;
-    defer b.keepAlive(sink);
-    while (try b.loop()) {
-        const resolved = try text.bidi.resolve(b.allocator, code_points, .auto);
-        defer resolved.deinit(b.allocator);
-        sink +%= resolved.order.len;
-    }
+            var sink: usize = 0;
+            defer b.keepAlive(sink);
+            while (try b.loop()) {
+                const resolved = try bidi.resolve(b.allocator, code_points, .auto);
+                defer resolved.deinit(b.allocator);
+                sink +%= resolved.order.len;
+            }
+        }
+    }.run;
 }
