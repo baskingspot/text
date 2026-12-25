@@ -4,4 +4,5 @@ test {
     _ = @import("conformance.zig");
     _ = @import("generate.zig");
     _ = @import("normalize.zig");
+    _ = @import("segment.zig");
 }

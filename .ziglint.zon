@@ -15,6 +15,7 @@
         "test/conformance.zig",
         "test/generate.zig",
         "test/normalize.zig",
+        "test/segment.zig",
         "test/ucd.zig",
         "tools/excerpt.zig",
         "tools/gen.zig",

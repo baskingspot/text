@@ -3,7 +3,12 @@
 //! `isGraphemeBoundary`, `isWordBoundary`, and `isSentenceBoundary` answer
 //! whether a boundary falls before `input[index]`. The iterators
 //! `graphemes`, `words`, and `sentences` walk the same boundaries and return
-//! slices of the input.
+//! slices of the input. Use an iterator to visit every boundary: a predicate
+//! can have to look back over a long run, such as a row of flags.
+//!
+//! Each kind has a context: what its rules need to know about the text before
+//! a position. `joins` holds the rules, once, for the predicate and the
+//! iterator.
 //!
 //! The properties come from `auxiliary/GraphemeBreakProperty.txt`,
 //! `auxiliary/WordBreakProperty.txt`, `auxiliary/SentenceBreakProperty.txt`,
@@ -60,346 +65,30 @@ fn graphemeData(cp: u21) GraphemeData {
     return @bitCast(tables.grapheme.get(cp));
 }
 
-/// True when there is a grapheme cluster boundary before `input[index]`.
-/// Index 0 and `input.len` are boundaries.
+/// True when there is a grapheme cluster boundary before `input[index]`. The
+/// start and the end of the text are boundaries, unless it is empty.
 pub fn isGraphemeBoundary(input: []const u21, index: usize) bool {
-    if (index == 0 or index >= input.len) return true;
-
-    const previous = input[index - 1];
-    const next = input[index];
-    const previous_data = graphemeData(previous);
-    const next_data = graphemeData(next);
-    const previous_class = previous_data.class;
-    const next_class = next_data.class;
-
-    // GB3
-    if (previous_class == .CR and next_class == .LF) return false;
-    // GB4, GB5
-    if (isGraphemeControl(previous_class) or isGraphemeControl(next_class)) return true;
-    // GB6
-    if (previous_class == .L and
-        (next_class == .L or next_class == .V or next_class == .LV or next_class == .LVT))
-    {
-        return false;
-    }
-    // GB7
-    if ((previous_class == .LV or previous_class == .V) and
-        (next_class == .V or next_class == .T))
-    {
-        return false;
-    }
-    // GB8
-    if ((previous_class == .LVT or previous_class == .T) and next_class == .T) {
-        return false;
-    }
-    // GB9, GB9a
-    if (next_class == .Extend or next_class == .ZWJ or next_class == .SpacingMark) {
-        return false;
-    }
-    // GB9b
-    if (previous_class == .Prepend) return false;
-    // GB9c
-    if (next_data.incb == .Consonant) {
-        if (isIndicConjunctBoundary(input, index)) return false;
-    }
-    // GB11
-    if (next_data.pictographic and isEmojiSequenceBoundary(input, index)) {
-        return false;
-    }
-    // GB12, GB13
-    if (previous_class == .Regional_Indicator and next_class == .Regional_Indicator) {
-        if (countRegionalIndicators(input, index) % 2 == 1) return false;
-    }
-    // GB999
-    return true;
+    return isBoundary(GraphemeContext, input, index);
 }
 
-/// True when there is a word boundary before `input[index]`.
+/// True when there is a word boundary before `input[index]`. The start and the
+/// end of the text are boundaries, unless it is empty.
 pub fn isWordBoundary(input: []const u21, index: usize) bool {
-    if (index == 0 or index >= input.len) return true;
-
-    const previous_raw = wordBreak(input[index - 1]);
-    const next_raw = wordBreak(input[index]);
-
-    // WB3
-    if (previous_raw == .CR and next_raw == .LF) return false;
-    // WB3a, WB3b
-    if (isWordNewline(previous_raw) or isWordNewline(next_raw)) return true;
-    // WB3c
-    if (previous_raw == .ZWJ and isExtendedPictographic(input[index])) return false;
-    // WB3d uses the characters on each side of the boundary, before WB4
-    // ignores anything.
-    if (previous_raw == .WSegSpace and next_raw == .WSegSpace) return false;
-    // WB4
-    if (next_raw == .Extend or next_raw == .Format or next_raw == .ZWJ) return false;
-
-    const previous_index = previousSignificant(input, index) orelse return true;
-    const next_index = index;
-    const previous_class = wordBreak(input[previous_index]);
-    const next_class = wordBreak(input[next_index]);
-
-    // WB5
-    if (isAhLetter(previous_class) and isAhLetter(next_class)) return false;
-    // WB6
-    if (isAhLetter(previous_class) and isMidLetterQ(next_class)) {
-        if (nextSignificant(input, next_index + 1)) |after| {
-            if (isAhLetter(wordBreak(input[after]))) return false;
-        }
-    }
-    // WB7
-    if (isMidLetterQ(previous_class) and isAhLetter(next_class)) {
-        const before = previousSignificant(input, previous_index) orelse return true;
-        if (isAhLetter(wordBreak(input[before]))) return false;
-    }
-    // WB7a
-    if (previous_class == .Hebrew_Letter and next_class == .Single_Quote) return false;
-    // WB7b
-    if (previous_class == .Hebrew_Letter and next_class == .Double_Quote) {
-        if (nextSignificant(input, next_index + 1)) |after| {
-            if (wordBreak(input[after]) == .Hebrew_Letter) return false;
-        }
-    }
-    // WB7c
-    if (previous_class == .Double_Quote and next_class == .Hebrew_Letter) {
-        const before = previousSignificant(input, previous_index) orelse return true;
-        if (wordBreak(input[before]) == .Hebrew_Letter) return false;
-    }
-    // WB8
-    if (previous_class == .Numeric and next_class == .Numeric) return false;
-    // WB9
-    if (isAhLetter(previous_class) and next_class == .Numeric) return false;
-    // WB10
-    if (previous_class == .Numeric and isAhLetter(next_class)) return false;
-    // WB11
-    if (isMidNumQ(previous_class) and next_class == .Numeric) {
-        const before = previousSignificant(input, previous_index) orelse return true;
-        if (wordBreak(input[before]) == .Numeric) return false;
-    }
-    // WB12
-    if (previous_class == .Numeric and isMidNumQ(next_class)) {
-        if (nextSignificant(input, next_index + 1)) |after| {
-            if (wordBreak(input[after]) == .Numeric) return false;
-        }
-    }
-    // WB13
-    if (previous_class == .Katakana and next_class == .Katakana) return false;
-    // WB13a
-    if (isWordExtendNumLetBase(previous_class) and next_class == .ExtendNumLet) {
-        return false;
-    }
-    // WB13b
-    if (previous_class == .ExtendNumLet and isExtendNumLetBase(next_class)) {
-        return false;
-    }
-    // WB15, WB16
-    if (previous_class == .Regional_Indicator and next_class == .Regional_Indicator) {
-        if (countWordRegionalIndicators(input, previous_index) % 2 == 1) return false;
-    }
-    // WB999
-    return true;
+    return isBoundary(WordContext, input, index);
 }
 
-/// True when there is a sentence boundary before `input[index]`.
+/// True when there is a sentence boundary before `input[index]`. The start and
+/// the end of the text are boundaries, unless it is empty.
 pub fn isSentenceBoundary(input: []const u21, index: usize) bool {
-    if (index == 0 or index >= input.len) return true;
-
-    const previous_raw = sentenceBreak(input[index - 1]);
-    const next_raw = sentenceBreak(input[index]);
-
-    // SB3
-    if (previous_raw == .CR and next_raw == .LF) return false;
-    // SB4
-    if (isParagraphSeparator(previous_raw)) return true;
-    // SB5
-    if (next_raw == .Extend or next_raw == .Format) return false;
-
-    const previous_index = previousSentenceSignificant(input, index) orelse return false;
-    const next_index = index;
-    const previous_class = sentenceBreak(input[previous_index]);
-    const next_class = sentenceBreak(input[next_index]);
-
-    // SB6
-    if (previous_class == .ATerm and next_class == .Numeric) return false;
-    // SB7
-    if (previous_class == .ATerm and next_class == .Upper) {
-        const before = previousSentenceSignificant(input, previous_index) orelse return true;
-        const before_class = sentenceBreak(input[before]);
-        if (before_class == .Upper or before_class == .Lower) return false;
-    }
-
-    const context = terminatorContext(input, index);
-    // SB8
-    if (context) |term| {
-        if (term.term == .ATerm and sentenceContinuesLower(input, next_index)) {
-            return false;
-        }
-    }
-    // SB8a
-    if (context != null) {
-        if (next_class == .SContinue or next_class == .STerm or next_class == .ATerm) {
-            return false;
-        }
-    }
-    // SB9
-    if (context) |term| {
-        if (!term.spaces and isSentenceCloseOrSp(next_class)) return false;
-    }
-    // SB10
-    if (context != null and isSentenceSpOrPara(next_class)) return false;
-    // SB11
-    if (context != null) return true;
-    // SB998
-    return false;
+    return isBoundary(SentenceContext, input, index);
 }
 
-/// Iterates grapheme clusters. The iterator keeps the boundary state between
-/// code points, so it does not rescan the cluster for every position.
-pub const Graphemes = struct {
-    input: []const u21,
-    index: usize,
-
-    /// An iterator over the grapheme clusters of the input.
-    pub fn init(input: []const u21) Graphemes {
-        return .{ .input = input, .index = 0 };
-    }
-
-    pub fn next(self: *Graphemes) ?[]const u21 {
-        if (self.index >= self.input.len) return null;
-        const start = self.index;
-        var state: GraphemeState = .init(self.input[start]);
-        var end = start + 1;
-        while (end < self.input.len) : (end += 1) {
-            const data = graphemeData(self.input[end]);
-            if (state.isBreak(data)) break;
-            state.advance(data);
-        }
-        self.index = end;
-        return self.input[start..end];
-    }
-};
-
-const GraphemeState = struct {
-    previous_class: GraphemeBreak,
-    regional_count: u8,
-    pictographic: bool = false,
-    zwj_after_pictographic: bool = false,
-    linker: bool = false,
-
-    fn init(cp: u21) GraphemeState {
-        const data = graphemeData(cp);
-        return .{
-            .previous_class = data.class,
-            .regional_count = if (data.class == .Regional_Indicator) 1 else 0,
-            .pictographic = data.pictographic,
-            .linker = data.incb == .Linker,
-        };
-    }
-
-    fn isBreak(self: GraphemeState, data: GraphemeData) bool {
-        const next = data.class;
-        if (self.previous_class == .CR and next == .LF) return false;
-        if (isGraphemeControl(self.previous_class) or isGraphemeControl(next)) return true;
-        if (self.previous_class == .L and
-            (next == .L or next == .V or next == .LV or next == .LVT))
-        {
-            return false;
-        }
-        if ((self.previous_class == .LV or self.previous_class == .V) and
-            (next == .V or next == .T))
-        {
-            return false;
-        }
-        if ((self.previous_class == .LVT or self.previous_class == .T) and next == .T) {
-            return false;
-        }
-        if (next == .Extend or next == .ZWJ or next == .SpacingMark) return false;
-        if (self.previous_class == .Prepend) return false;
-        if (data.incb == .Consonant and self.linker) return false;
-        if (data.pictographic and
-            self.previous_class == .ZWJ and self.zwj_after_pictographic)
-        {
-            return false;
-        }
-        if (self.previous_class == .Regional_Indicator and
-            next == .Regional_Indicator and self.regional_count % 2 == 1)
-        {
-            return false;
-        }
-        return true;
-    }
-
-    fn advance(self: *GraphemeState, data: GraphemeData) void {
-        const value = data.class;
-        if (value == .Regional_Indicator) {
-            if (self.previous_class == .Regional_Indicator) {
-                self.regional_count +|= 1;
-            } else {
-                self.regional_count = 1;
-            }
-        } else {
-            self.regional_count = 0;
-        }
-
-        if (data.pictographic) {
-            self.pictographic = true;
-            self.zwj_after_pictographic = false;
-        } else if (value == .Extend and self.pictographic) {
-            self.zwj_after_pictographic = false;
-        } else if (value == .ZWJ and self.pictographic) {
-            self.zwj_after_pictographic = true;
-        } else {
-            self.pictographic = false;
-            self.zwj_after_pictographic = false;
-        }
-
-        self.linker = switch (data.incb) {
-            .Linker => true,
-            .Extend => self.linker,
-            else => false,
-        };
-        self.previous_class = value;
-    }
-};
-
+/// Iterates grapheme clusters.
+pub const Graphemes = Segments(GraphemeContext);
 /// Iterates words, as UAX #29 defines them, not whitespace-separated words.
-pub const Words = struct {
-    input: []const u21,
-    index: usize,
-
-    /// An iterator over the words of the input.
-    pub fn init(input: []const u21) Words {
-        return .{ .input = input, .index = 0 };
-    }
-
-    pub fn next(self: *Words) ?[]const u21 {
-        if (self.index >= self.input.len) return null;
-        const start = self.index;
-        var end = start + 1;
-        while (end < self.input.len and !isWordBoundary(self.input, end)) : (end += 1) {}
-        self.index = end;
-        return self.input[start..end];
-    }
-};
-
+pub const Words = Segments(WordContext);
 /// Iterates sentences.
-pub const Sentences = struct {
-    input: []const u21,
-    index: usize,
-
-    /// An iterator over the sentences of the input.
-    pub fn init(input: []const u21) Sentences {
-        return .{ .input = input, .index = 0 };
-    }
-
-    pub fn next(self: *Sentences) ?[]const u21 {
-        if (self.index >= self.input.len) return null;
-        const start = self.index;
-        var end = start + 1;
-        while (end < self.input.len and !isSentenceBoundary(self.input, end)) : (end += 1) {}
-        self.index = end;
-        return self.input[start..end];
-    }
-};
+pub const Sentences = Segments(SentenceContext);
 
 pub fn graphemes(input: []const u21) Graphemes {
     return .init(input);
@@ -413,52 +102,235 @@ pub fn sentences(input: []const u21) Sentences {
     return .init(input);
 }
 
-fn isGraphemeControl(value: GraphemeBreak) bool {
-    return value == .Control or value == .CR or value == .LF;
+fn isBoundary(comptime Context: type, input: []const u21, index: usize) bool {
+    if (index == 0 or index >= input.len) return input.len > 0;
+
+    // Go back to a code point that settles the context by itself.
+    var start = index - 1;
+    while (start > 0 and !Context.settles(Context.property(input[start]))) start -= 1;
+    var context: Context = .start;
+    for (input[start..index]) |cp| context.advance(Context.property(cp));
+    return !context.joins(Context.property(input[index]), input[index..]);
 }
 
-/// GB9c: Linker Extend* × Consonant.
-fn isIndicConjunctBoundary(input: []const u21, index: usize) bool {
-    var position = index;
-    while (position > 0) {
-        position -= 1;
-        switch (indicConjunctBreak(input[position])) {
-            .Linker => return true,
-            .Extend => {},
-            else => return false,
+/// Iterates the segments of one kind.
+fn Segments(comptime Context: type) type {
+    return struct {
+        input: []const u21,
+        index: usize,
+
+        const Self = @This();
+
+        /// An iterator over the segments of the input.
+        pub fn init(input: []const u21) Self {
+            return .{ .input = input, .index = 0 };
         }
+
+        pub fn next(self: *Self) ?[]const u21 {
+            if (self.index >= self.input.len) return null;
+            const rest = self.input[self.index..];
+            // The rules never look back past a boundary of their own kind,
+            // except to count regional indicators, and a boundary among those
+            // follows an even number. So each segment starts afresh.
+            var context: Context = .start;
+            context.advance(Context.property(rest[0]));
+            const len = for (rest[1..], 1..) |cp, end| {
+                const property = Context.property(cp);
+                if (!context.joins(property, rest[end..])) break end;
+                context.advance(property);
+            } else rest.len;
+            self.index += len;
+            return rest[0..len];
+        }
+    };
+}
+
+const GraphemeContext = struct {
+    previous: GraphemeBreak,
+    /// GB9c: the text ends with `Linker Extend*`.
+    conjunct: bool,
+    /// GB11: the text ends with `Extended_Pictographic Extend*`, and then with
+    /// one ZWJ.
+    emoji: enum { none, pictograph, joiner },
+    /// GB12, GB13: the text ends with an odd number of regional indicators.
+    odd_indicators: bool,
+
+    const property = graphemeData;
+
+    const start: GraphemeContext = .{
+        .previous = .Other,
+        .conjunct = false,
+        .emoji = .none,
+        .odd_indicators = false,
+    };
+
+    fn settles(data: GraphemeData) bool {
+        return switch (data.class) {
+            .Extend, .ZWJ, .Regional_Indicator => false,
+            else => data.incb != .Extend,
+        };
     }
-    return false;
-}
 
-/// GB11: Extended_Pictographic Extend* ZWJ × Extended_Pictographic.
-fn isEmojiSequenceBoundary(input: []const u21, index: usize) bool {
-    if (index == 0) return false;
-    if (graphemeBreak(input[index - 1]) != .ZWJ) return false;
-
-    var position = index - 1;
-    while (position > 0) {
-        position -= 1;
-        if (graphemeBreak(input[position]) == .Extend) continue;
-        return isExtendedPictographic(input[position]);
+    fn advance(self: *GraphemeContext, data: GraphemeData) void {
+        self.* = .{
+            .previous = data.class,
+            .conjunct = data.incb == .Linker or (data.incb == .Extend and self.conjunct),
+            .emoji = if (data.pictographic)
+                .pictograph
+            else if (self.emoji != .pictograph)
+                .none
+            else switch (data.class) {
+                .Extend => .pictograph,
+                .ZWJ => .joiner,
+                else => .none,
+            },
+            .odd_indicators = data.class == .Regional_Indicator and !self.odd_indicators,
+        };
     }
-    return false;
-}
 
-fn countRegionalIndicators(input: []const u21, index: usize) usize {
-    var count: usize = 0;
-    var position = index;
-    while (position > 0) {
-        position -= 1;
-        if (graphemeBreak(input[position]) != .Regional_Indicator) break;
-        count += 1;
+    const plain: GraphemeData = .{
+        .class = .Other,
+        .incb = .None,
+        .pictographic = false,
+        ._ = 0,
+    };
+
+    fn joins(self: GraphemeContext, data: GraphemeData, _: []const u21) bool {
+        // Most characters join nothing before them but a Prepend (GB9b).
+        if (data == plain) return self.previous == .Prepend;
+
+        const next = data.class;
+        switch (self.previous) {
+            // GB3, GB4
+            .CR => return next == .LF,
+            .LF, .Control => return false,
+            else => {},
+        }
+        switch (next) {
+            // GB5
+            .CR, .LF, .Control => return false,
+            // GB9, GB9a
+            .Extend, .ZWJ, .SpacingMark => return true,
+            else => {},
+        }
+        const same_syllable = switch (self.previous) {
+            // GB6
+            .L => next == .L or next == .V or next == .LV or next == .LVT,
+            // GB7
+            .LV, .V => next == .V or next == .T,
+            // GB8
+            .LVT, .T => next == .T,
+            // GB9b
+            .Prepend => true,
+            else => false,
+        };
+        return same_syllable or
+            // GB9c
+            (self.conjunct and data.incb == .Consonant) or
+            // GB11
+            (self.emoji == .joiner and data.pictographic) or
+            // GB12, GB13
+            (self.odd_indicators and next == .Regional_Indicator);
+        // GB999: otherwise, break.
     }
-    return count;
-}
+};
 
-fn isWordNewline(value: WordBreak) bool {
-    return value == .CR or value == .LF or value == .Newline;
-}
+/// WB4 ignores Extend, Format, and ZWJ after another character, so the rules
+/// after it see only the significant characters.
+const WordContext = struct {
+    /// The class of the last character, significant or not.
+    previous: WordBreak,
+    /// The last two significant classes.
+    last: WordBreak,
+    before_last: WordBreak,
+    /// WB15, WB16: the text ends with an odd number of regional indicators.
+    odd_indicators: bool,
+
+    const property = wordBreak;
+
+    /// No rule names Other, so it stands for the missing characters.
+    const start: WordContext = .{
+        .previous = .Other,
+        .last = .Other,
+        .before_last = .Other,
+        .odd_indicators = false,
+    };
+
+    /// The rules read `before_last` only when `last` is punctuation.
+    fn settles(class: WordBreak) bool {
+        return switch (class) {
+            .Extend, .Format, .ZWJ, .Regional_Indicator => false,
+            .MidLetter, .MidNum, .MidNumLet, .Single_Quote, .Double_Quote => false,
+            else => true,
+        };
+    }
+
+    fn advance(self: *WordContext, class: WordBreak) void {
+        self.previous = class;
+        if (isWordIgnorable(class)) return;
+        self.before_last = self.last;
+        self.last = class;
+        self.odd_indicators = class == .Regional_Indicator and !self.odd_indicators;
+    }
+
+    /// `rest` starts with the character of class `next`.
+    fn joins(self: WordContext, next: WordBreak, rest: []const u21) bool {
+        switch (self.previous) {
+            // WB3, WB3a
+            .CR => return next == .LF,
+            .LF, .Newline => return false,
+            // WB3c
+            .ZWJ => if (isExtendedPictographic(rest[0])) return true,
+            // WB3d
+            .WSegSpace => if (next == .WSegSpace) return true,
+            else => {},
+        }
+        // WB4
+        if (isWordIgnorable(next)) return true;
+
+        const last = self.last;
+        return switch (next) {
+            // WB5, WB7, WB7c, WB10, WB13b
+            .ALetter, .Hebrew_Letter => isAhLetter(last) or
+                last == .Numeric or last == .ExtendNumLet or
+                (isAhLetter(self.before_last) and isMidLetterQ(last)) or
+                (next == .Hebrew_Letter and
+                    self.before_last == .Hebrew_Letter and last == .Double_Quote),
+            // WB8, WB9, WB11, WB13b
+            .Numeric => last == .Numeric or isAhLetter(last) or last == .ExtendNumLet or
+                (self.before_last == .Numeric and isMidNumQ(last)),
+            // WB13, WB13b
+            .Katakana => last == .Katakana or last == .ExtendNumLet,
+            // WB13a
+            .ExtendNumLet => isAhLetter(last) or
+                last == .Numeric or last == .Katakana or last == .ExtendNumLet,
+            // WB6, WB7a, WB7b, WB12
+            .MidLetter, .MidNum, .MidNumLet, .Single_Quote, .Double_Quote => {
+                if (last == .Hebrew_Letter and next == .Single_Quote) return true;
+                const letters = isAhLetter(last) and isMidLetterQ(next);
+                const numbers = last == .Numeric and isMidNumQ(next);
+                const quote = last == .Hebrew_Letter and next == .Double_Quote;
+                if (!letters and !numbers and !quote) return false;
+                const after = nextSignificant(rest[1..]);
+                return (letters and isAhLetter(after)) or
+                    (numbers and after == .Numeric) or
+                    (quote and after == .Hebrew_Letter);
+            },
+            // WB15, WB16
+            .Regional_Indicator => self.odd_indicators,
+            // WB3b, WB999
+            else => false,
+        };
+    }
+
+    fn nextSignificant(input: []const u21) WordBreak {
+        for (input) |cp| {
+            const class = wordBreak(cp);
+            if (!isWordIgnorable(class)) return class;
+        }
+        return .Other;
+    }
+};
 
 fn isWordIgnorable(value: WordBreak) bool {
     return value == .Extend or value == .Format or value == .ZWJ;
@@ -476,122 +348,91 @@ fn isMidNumQ(value: WordBreak) bool {
     return value == .MidNum or value == .MidNumLet or value == .Single_Quote;
 }
 
-fn isWordExtendNumLetBase(value: WordBreak) bool {
-    return isAhLetter(value) or value == .Numeric or value == .Katakana or
-        value == .ExtendNumLet;
-}
+/// SB5 ignores Extend and Format after another character, so the rules after
+/// it see only the significant characters.
+const SentenceContext = struct {
+    /// The class of the last character, significant or not.
+    previous: SentenceBreak,
+    /// The last two significant classes.
+    last: SentenceBreak,
+    before_last: SentenceBreak,
+    /// STerm or ATerm when the text ends with one and then `Close* Sp*`.
+    terminator: SentenceBreak,
 
-fn isExtendNumLetBase(value: WordBreak) bool {
-    return isAhLetter(value) or value == .Numeric or value == .Katakana;
-}
+    const property = sentenceBreak;
 
-fn countWordRegionalIndicators(input: []const u21, previous_index: usize) usize {
-    var count: usize = 0;
-    var position = previous_index;
-    while (true) {
-        count += 1;
-        const before = previousSignificant(input, position) orelse break;
-        if (wordBreak(input[before]) != .Regional_Indicator) break;
-        position = before;
+    /// No rule names Other, so it stands for the missing characters.
+    const start: SentenceContext = .{
+        .previous = .Other,
+        .last = .Other,
+        .before_last = .Other,
+        .terminator = .Other,
+    };
+
+    /// The rules read `before_last` only when `last` is ATerm.
+    fn settles(class: SentenceBreak) bool {
+        return switch (class) {
+            .Extend, .Format, .Close, .Sp, .ATerm => false,
+            else => true,
+        };
     }
-    return count;
-}
 
-fn isParagraphSeparator(value: SentenceBreak) bool {
-    return value == .Sep or value == .CR or value == .LF;
-}
-
-fn isSentenceCloseOrSp(value: SentenceBreak) bool {
-    return value == .Close or value == .Sp or value == .Sep or value == .CR or value == .LF;
-}
-
-fn isSentenceSpOrPara(value: SentenceBreak) bool {
-    return value == .Sp or value == .Sep or value == .CR or value == .LF;
-}
-
-const TerminatorContext = struct {
-    term: SentenceBreak,
-    spaces: bool,
-};
-
-/// Matches `(STerm | ATerm) Close* Sp*` before `index`.
-fn terminatorContext(input: []const u21, index: usize) ?TerminatorContext {
-    var position = index;
-    var spaces = false;
-
-    while (previousSentenceSignificant(input, position)) |previous| {
-        if (sentenceBreak(input[previous]) != .Sp) break;
-        spaces = true;
-        position = previous;
+    fn advance(self: *SentenceContext, class: SentenceBreak) void {
+        self.previous = class;
+        if (isSentenceIgnorable(class)) return;
+        switch (class) {
+            .STerm, .ATerm => self.terminator = class,
+            .Sp => {},
+            .Close => if (self.last == .Sp) {
+                self.terminator = .Other;
+            },
+            else => self.terminator = .Other,
+        }
+        self.before_last = self.last;
+        self.last = class;
     }
-    while (previousSentenceSignificant(input, position)) |previous| {
-        if (sentenceBreak(input[previous]) != .Close) break;
-        position = previous;
-    }
-    const terminator = previousSentenceSignificant(input, position) orelse return null;
-    const value = sentenceBreak(input[terminator]);
-    if (value != .ATerm and value != .STerm) return null;
-    return .{ .term = value, .spaces = spaces };
-}
 
-/// SB8 lookahead: `(not (OLetter | Upper | Lower | Sep | CR | LF | STerm |
-/// ATerm))* Lower`.
-fn sentenceContinuesLower(input: []const u21, from: usize) bool {
-    var position = from;
-    while (nextSentenceSignificant(input, position)) |next| {
-        switch (sentenceBreak(input[next])) {
+    /// `rest` starts with the character of class `next`.
+    fn joins(self: SentenceContext, next: SentenceBreak, rest: []const u21) bool {
+        switch (self.previous) {
+            // SB3, SB4
+            .CR => return next == .LF,
+            .LF, .Sep => return false,
+            else => {},
+        }
+        // SB5
+        if (isSentenceIgnorable(next)) return true;
+        // SB998
+        if (self.terminator == .Other) return true;
+        switch (next) {
+            // SB8a, SB9, SB10
+            .SContinue, .STerm, .ATerm, .Sp, .Sep, .CR, .LF => return true,
+            // SB9
+            .Close => if (self.last != .Sp) return true,
+            // SB6
+            .Numeric => if (self.last == .ATerm) return true,
+            // SB7
+            .Upper => if (self.last == .ATerm and
+                (self.before_last == .Upper or self.before_last == .Lower)) return true,
+            else => {},
+        }
+        // SB8, SB11
+        return self.terminator == .ATerm and continuesLower(rest);
+    }
+
+    /// SB8: `( ¬(OLetter | Upper | Lower | ParaSep | SATerm) )* Lower`.
+    fn continuesLower(input: []const u21) bool {
+        for (input) |cp| switch (sentenceBreak(cp)) {
             .Lower => return true,
             .OLetter, .Upper, .Sep, .CR, .LF, .STerm, .ATerm => return false,
-            else => position = next + 1,
-        }
+            else => {},
+        };
+        return false;
     }
-    return false;
-}
-
-fn previousSignificant(input: []const u21, index: usize) ?usize {
-    var position = index;
-    while (position > 0) {
-        position -= 1;
-        const value = wordBreak(input[position]);
-        if (isWordIgnorable(value)) continue;
-        return position;
-    }
-    return null;
-}
-
-fn nextSignificant(input: []const u21, from: usize) ?usize {
-    var position = from;
-    while (position < input.len) : (position += 1) {
-        const value = wordBreak(input[position]);
-        if (isWordIgnorable(value)) continue;
-        return position;
-    }
-    return null;
-}
+};
 
 fn isSentenceIgnorable(value: SentenceBreak) bool {
     return value == .Extend or value == .Format;
-}
-
-fn previousSentenceSignificant(input: []const u21, index: usize) ?usize {
-    var position = index;
-    while (position > 0) {
-        position -= 1;
-        const value = sentenceBreak(input[position]);
-        if (isSentenceIgnorable(value)) continue;
-        return position;
-    }
-    return null;
-}
-
-fn nextSentenceSignificant(input: []const u21, from: usize) ?usize {
-    var position = from;
-    while (position < input.len) : (position += 1) {
-        const value = sentenceBreak(input[position]);
-        if (isSentenceIgnorable(value)) continue;
-        return position;
-    }
-    return null;
 }
 
 const testing = std.testing;
@@ -614,6 +455,22 @@ test "emoji ZWJ sequence stays together" {
 test "regional indicators pair" {
     const input = [_]u21{ 0x1F1FA, 0x1F1F8 };
     try testing.expect(!isGraphemeBoundary(&input, 1));
+}
+
+test "the iterator and the predicate agree on emoji with two joiners" {
+    const input = [_]u21{ 0x1F600, 0x200D, 0x200D, 0x1F600 };
+    try testing.expect(isGraphemeBoundary(&input, 3));
+    var iterator = graphemes(&input);
+    try testing.expectEqualSlices(u21, input[0..3], iterator.next().?);
+    try testing.expectEqualSlices(u21, input[3..], iterator.next().?);
+}
+
+test "empty text has no boundaries" {
+    try testing.expect(!isGraphemeBoundary(&.{}, 0));
+    try testing.expect(!isWordBoundary(&.{}, 0));
+    try testing.expect(!isSentenceBoundary(&.{}, 0));
+    try testing.expect(isWordBoundary(&.{'a'}, 0));
+    try testing.expect(isWordBoundary(&.{'a'}, 1));
 }
 
 test "words" {
