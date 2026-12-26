@@ -11,6 +11,7 @@ const testing = std.testing;
 
 const text = @import("text");
 const bidi = text.bidi;
+const linebreak = text.linebreak;
 const normalize = text.normalize;
 const segment = text.segment;
 
@@ -81,6 +82,41 @@ fn expectBreaks(
         }
         try testing.expectEqual(input.items.len, start);
     }
+}
+
+test "LineBreakTest.txt" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+
+    var lines: Lines = .init(@embedFile("LineBreakTest.txt"));
+    while (lines.next()) |line| {
+        errdefer std.debug.print("{s}\n", .{line});
+        _ = arena.reset(.retain_capacity);
+        const input, const ends = try parseBreaks(arena.allocator(), line);
+        inline for (.{ false, true }) |words| {
+            var it: linebreak.Iterator(.{ .words = words }) = .init(input);
+            for (ends) |end| try testing.expectEqual(end, it.next());
+            try testing.expectEqual(null, it.next());
+        }
+    }
+}
+
+/// The UTF-8 text of a line, and the offset of each `÷` in it.
+fn parseBreaks(allocator: Allocator, line: []const u8) !struct { []const u8, []const usize } {
+    var input: std.ArrayList(u8) = .empty;
+    var breaks: std.ArrayList(usize) = .empty;
+    var tokens = std.mem.tokenizeAny(u8, line, " \t");
+    while (tokens.next()) |token| {
+        if (std.mem.eql(u8, token, "÷")) {
+            try breaks.append(allocator, input.items.len);
+        } else if (!std.mem.eql(u8, token, "×")) {
+            const cp = try std.fmt.parseInt(u21, token, 16);
+            var buffer: [4]u8 = undefined;
+            const len = try std.unicode.utf8Encode(cp, &buffer);
+            try input.appendSlice(allocator, buffer[0..len]);
+        }
+    }
+    return .{ input.items, breaks.items };
 }
 
 test "NormalizationTest.txt" {

@@ -17,3 +17,4 @@ All notable changes to text are recorded here. The format follows
 - `bidi.resolve` implements UAX #9 for one paragraph, and `bidi.mirror` exposes the data rule L4 needs.
 - `unicode.version` names the Unicode release the tables come from, 18.0.0.
 - `segment.Graphemes`, `segment.Words`, and `segment.Sentences` name their constructor, `init(input)`, and require every field.
+- `linebreak.Iterator` finds where a line may wrap, from UAX #14. With `.words = true` it also breaks between the words of Thai, Lao, Khmer, and Burmese, and `linebreak.words` answers that for one place.

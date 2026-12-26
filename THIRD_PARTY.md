@@ -29,6 +29,8 @@ Files read by the generator:
 - `auxiliary/SentenceBreakProperty.txt`
 - `emoji/emoji-data.txt`
 - `PropertyValueAliases.txt`
+- `LineBreak.txt`
+- `EastAsianWidth.txt`
 
 The generated table holds:
 
@@ -48,6 +50,8 @@ The generated table holds:
   `auxiliary` files, `Extended_Pictographic` from `emoji/emoji-data.txt`, and
   the paired brackets and mirrored glyphs from `BidiBrackets.txt` and
   `BidiMirroring.txt`.
+- `Line_Break` after rule LB1, from `LineBreak.txt`, with the general categories,
+  widths, and unassigned pictographs its rules read.
 - `Bidi_Class` from `extracted/DerivedBidiClass.txt`, including the `@missing`
   defaults for unassigned code points.
 
@@ -57,3 +61,20 @@ does not include them. No other UCD text is vendored. `just regen` fetches the r
 by the `ucd` dependency in `build.zig.zon`, verifies the archive hash, and runs
 the generators. A consumer of the package fetches neither the data nor the
 generator.
+
+## Word weights
+
+`src/linebreak/words.bin` holds the weights that `linebreak.words` uses. They are
+fitted to the line breaks of ICU 76.1 in text from the Asian Language Treebank,
+Common Voice, and the ICU dictionaries. `tools/words.py` names each file with its
+SHA-256 sum, and [`LICENSE-WORDS`](LICENSE-WORDS) reproduces their licenses.
+
+To fit them again, install ICU 76.1 and PyICU 2.17, put the files in one
+directory, and run:
+
+```sh
+python3 tools/words.py "$sources" > words.txt
+zig build train -Doptimize=safe -- words.txt 15 src/linebreak/words.bin
+```
+
+The number is the size: 2^15 weights for each language.

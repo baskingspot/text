@@ -27,6 +27,18 @@ const category_names = [_][]const u8{
     "Cc", "Cf", "Cs", "Co", "Cn",
 };
 
+/// The Line_Break classes that rule LB1 leaves, the parts of AL and QU that a
+/// rule tells apart, and the edge of a text.
+const line_break_names = [_][]const u8{
+    "AL", "HL", "SA",  "AK",            "AP",            "AS",          "B2",
+    "BA", "BB", "BK",  "CB",            "CL",            "CM",          "CP",
+    "CR", "EB", "EM",  "EX",            "GL",            "H2",          "H3",
+    "HH", "HY", "ID",  "IN",            "IS",            "JL",          "JT",
+    "JV", "LF", "NL",  "NS",            "NU",            "OP",          "PO",
+    "PR", "QU", "RI",  "SP",            "SY",            "VF",          "VI",
+    "WJ", "ZW", "ZWJ", "dotted_circle", "initial_quote", "final_quote", "edge",
+};
+
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     const args = try init.minimal.args.toSlice(arena);
@@ -121,6 +133,20 @@ fn generate(arena: Allocator, ucd: Ucd, w: *Writer) !void {
     try writeEnum(w, "GraphemeBreak", "u4", "UAX #29 Grapheme_Cluster_Break.", grapheme.names);
     try writeEnum(w, "InCb", "u2", "Indic_Conjunct_Break.", incb.names);
     try writeGrapheme(arena, w, grapheme, incb, pictographic);
+
+    try writeEnum(
+        w,
+        "LineBreak",
+        "u6",
+        "UAX #14 Line_Break, as `linebreak.Class` describes it.",
+        &line_break_names,
+    );
+    try writeLineBreak(arena, w, .{
+        .class = try parseProperty(arena, try ucd.read("LineBreak.txt"), null, null),
+        .width = try parseProperty(arena, try ucd.read("EastAsianWidth.txt"), null, null),
+        .category = unicode_data.category,
+        .pictographic = pictographic,
+    });
 
     // Binary properties.
     const prop_list = try ucd.read("PropList.txt");
@@ -710,6 +736,67 @@ fn writeGrapheme(
         \\/// 4-5, and Extended_Pictographic in bit 6.
     );
     try writeTable(u8, arena, w, "grapheme", values);
+}
+
+const LineBreak = struct {
+    class: Property,
+    width: Property,
+    category: []const u8,
+    pictographic: []const bool,
+};
+
+/// The properties the line breaking rules read together share a byte, laid out
+/// as `Item` in `src/linebreak.zig`.
+fn writeLineBreak(arena: Allocator, w: *Writer, data: LineBreak) !void {
+    const values = try arena.alloc(u8, code_points);
+    for (values, 0..) |*value, cp| {
+        const category = category_names[data.category[cp]];
+        const width = data.width.names[data.width.values[cp]];
+        const name = lineBreakName(cp, data.class.names[data.class.values[cp]], category);
+        const class = try nameIndex(&line_break_names, name);
+        const wide = for ([_][]const u8{ "F", "W", "H" }) |candidate| {
+            if (std.mem.eql(u8, width, candidate)) break true;
+        } else false;
+        // LB30b also covers the pictographs that no character has yet.
+        const reserved = data.pictographic[cp] and std.mem.eql(u8, category, "Cn");
+        value.* = @intCast(class | @as(u8, @intFromBool(wide)) << 6 |
+            @as(u8, @intFromBool(reserved)) << 7);
+    }
+    try w.writeAll(
+        \\
+        \\/// The `LineBreak` in bits 0-5, an East_Asian_Width of F, W, or H in bit 6,
+        \\/// and an unassigned Extended_Pictographic in bit 7.
+    );
+    try writeTable(u8, arena, w, "line_break", values);
+}
+
+/// LB1, and the classes that `line_break_names` adds.
+fn lineBreakName(cp: usize, class: []const u8, category: []const u8) []const u8 {
+    if (cp == 0x25CC) return "dotted_circle";
+    const Raw = enum { AI, SG, XX, SA, CJ, QU };
+    return switch (std.meta.stringToEnum(Raw, class) orelse return class) {
+        .AI, .SG, .XX => "AL",
+        .CJ => "NS",
+        .SA => if (std.mem.eql(u8, category, "Mn") or std.mem.eql(u8, category, "Mc"))
+            "CM"
+        else switch (cp) {
+            // The blocks of the languages `linebreak.words` knows.
+            0x0E00...0x0EFF, 0x1000...0x103F, 0x1780...0x17FF => "SA",
+            else => "AL",
+        },
+        .QU => if (std.mem.eql(u8, category, "Pi"))
+            "initial_quote"
+        else if (std.mem.eql(u8, category, "Pf"))
+            "final_quote"
+        else
+            "QU",
+    };
+}
+
+fn nameIndex(names: []const []const u8, name: []const u8) !usize {
+    return for (names, 0..) |candidate, index| {
+        if (std.mem.eql(u8, candidate, name)) break index;
+    } else error.UnknownValue;
 }
 
 const Case = struct {

@@ -6,9 +6,10 @@ Working notes for AI coding agents in baskingspot/text.
 
 Text primitives in Zig. `text.unicode` holds the character data: general
 categories, scripts, blocks, UAX #31 identifiers, white space, and case
-mapping. `text.normalize` is UAX #15, `text.segment` is UAX #29, and
-`text.bidi` is UAX #9. All of it is generated from the Unicode Character
-Database. It is incubating: unstable, with no promises about its API.
+mapping. `text.normalize` is UAX #15, `text.segment` is UAX #29,
+`text.linebreak` is UAX #14, and `text.bidi` is UAX #9. All of it is generated
+from the Unicode Character Database, except the weights in
+`src/linebreak/words.bin`, which `THIRD_PARTY.md` describes. It is incubating: unstable, with no promises about its API.
 
 The repo owns Unicode data and the algorithms built on it. It does not own
 codecs (`baskingspot/utf` does those), HTTP or HTML parsing, or CLDR locale
@@ -55,13 +56,13 @@ files. The release, 18.0.0, is pinned by the URL and archive hash of the
 - The table is committed on purpose: a consumer's build must not download the
   UCD or compile the generator. The `ucd` dependency is lazy, and only
   `just regen` and `just conformance` fetch it.
-- The generator reads seventeen files: `UnicodeData.txt`,
+- The generator reads nineteen files: `UnicodeData.txt`,
   `DerivedCoreProperties.txt`, `PropList.txt`, `Scripts.txt`, `Blocks.txt`,
   `SpecialCasing.txt`, `CaseFolding.txt`, `DerivedNormalizationProps.txt`,
   `BidiBrackets.txt`, `BidiMirroring.txt`, `PropertyValueAliases.txt`,
   `extracted/DerivedBidiClass.txt`, `extracted/DerivedBinaryProperties.txt`,
-  the three `auxiliary/*BreakProperty.txt` files, and
-  `emoji/emoji-data.txt`.
+  the three `auxiliary/*BreakProperty.txt` files, `LineBreak.txt`,
+  `EastAsianWidth.txt`, and `emoji/emoji-data.txt`.
 - `src/table.zig` holds the lookup code, and the generated file holds only data.
   A UCD file whose shape changes stops the generator with an error.
 - The generator output is deterministic, and `just regen` formats

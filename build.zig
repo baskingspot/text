@@ -4,6 +4,7 @@ const test_files = [_][]const u8{
     "auxiliary/GraphemeBreakTest.txt",
     "auxiliary/WordBreakTest.txt",
     "auxiliary/SentenceBreakTest.txt",
+    "auxiliary/LineBreakTest.txt",
     "NormalizationTest.txt",
     "BidiTest.txt",
     "BidiCharacterTest.txt",
@@ -16,6 +17,7 @@ const data_files = [_][]const u8{
     "CaseFolding.txt",
     "CompositionExclusions.txt",
     "DerivedCoreProperties.txt",
+    "LineBreak.txt",
     "NormalizationTest.txt",
     "PropList.txt",
     "Scripts.txt",
@@ -89,6 +91,19 @@ pub fn build(b: *std.Build) void {
         });
     }
     test_step.dependOn(&b.addRunArtifact(api_tests).step);
+
+    const train = b.addRunArtifact(b.addExecutable(.{
+        .name = "train",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/train.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "text", .module = mod }},
+        }),
+    }));
+    train.addPassthruArgs();
+    const train_step = b.step("train", "Fit src/linebreak/words.bin to text from tools/words.py");
+    train_step.dependOn(&train.step);
 
     // The benchmarks need their own optimized copy of the module: Zig keeps
     // each module's mode, and `mod` is Debug unless `-Doptimize` says not.

@@ -5,7 +5,7 @@ Character Database.
 
 `std.unicode` has the codecs and no character tables. This package answers what
 a code point is, how text is normalized, where graphemes, words, and sentences
-end, and how a bidirectional paragraph resolves. Every answer comes from the
+end, where a line may wrap, and how a bidirectional paragraph resolves. Every answer comes from the
 Unicode Character Database at the release named by `unicode.version`, generated
 by `tools/gen.zig` and checked in.
 
@@ -28,6 +28,8 @@ on.
 - `unicode.toUpper`, `toLower`, and `toTitle` are the simple one-to-one case mappings. The `Full` forms expand to up to three code points, `unicode.upper` and `unicode.lower` map a string, and `unicode.fold` is full case folding. `lower` applies the Final_Sigma rule.
 - `normalize.normalize` implements NFC, NFD, NFKC, and NFKD from UAX #15, and `normalize.isNormalized` checks a string.
 - `segment.graphemes`, `segment.words`, and `segment.sentences` implement the UAX #29 boundaries. The `is…Boundary` predicates answer one position.
+- `linebreak.Iterator` implements UAX #14 over UTF-8. `Iterator(.{ .words = true })` also breaks between the words of Thai, Lao, Khmer, and Burmese, which have no spaces between them. It adds 64 KiB of weights to your program; `.words = false` does not.
+- `linebreak.words` answers whether a word of those languages starts at one place, for moving a cursor or selecting a word.
 - `bidi.resolve` implements UAX #9 for one paragraph: explicit levels and isolates, weak and neutral types, bracket pairs, implicit levels, and reordering. `bidi.mirror` exposes the glyph mapping that rule L4 needs.
 
 Not implemented:
@@ -63,9 +65,11 @@ Direnv loads the dev shell. `just` lists the recipes, and `just ci` runs what CI
 
 The generator is `tools/gen.zig`. It reads the UCD release that the `ucd` dependency pins and writes every table to `src/tables.zig`; `tools/excerpt.zig` cuts `test/data` from the same release. Neither runs in a consumer's build.
 
+The weights in `src/linebreak/words.bin` come from other sources. `tools/words.py` names them and checks their hashes, and `zig build train` fits the weights again.
+
 ## License
 
-MIT. See [`LICENSE`](LICENSE). The Unicode data is under the Unicode License V3; [`LICENSE-UNICODE`](LICENSE-UNICODE) reproduces it and [`THIRD_PARTY.md`](THIRD_PARTY.md) names the files.
+MIT. See [`LICENSE`](LICENSE). The Unicode data is under the Unicode License V3; [`LICENSE-UNICODE`](LICENSE-UNICODE) reproduces it and [`THIRD_PARTY.md`](THIRD_PARTY.md) names the files. The weights in `src/linebreak/words.bin` come from works under the licenses in [`LICENSE-WORDS`](LICENSE-WORDS).
 
 ## How it's made
 

@@ -11,6 +11,7 @@ const std = @import("std");
 const testingx = @import("testingx");
 const text = @import("text");
 const bidi = text.bidi;
+const linebreak = text.linebreak;
 const normalize = text.normalize;
 const segment = text.segment;
 const unicode = text.unicode;
@@ -27,6 +28,8 @@ pub fn benchmarkMain(b: *testingx.B) !void {
     try b.add("Segment/Graphemes", segments(segment.graphemes, mixed));
     try b.add("Segment/Words", segments(segment.words, mixed));
     try b.add("Segment/Sentences", segments(segment.sentences, mixed));
+    try b.add("LineBreak/Rules", lineBreaks(.{ .words = false }, mixed));
+    try b.add("LineBreak/Words", lineBreaks(.{ .words = true }, repeat(thai_line)));
     try b.add("Normalize/NFC", mapping(nfc, mixed ++ normalization_text));
     try b.add("Normalize/NFD", mapping(nfd, mixed ++ normalization_text));
     try b.add("Normalize/NFKC", mapping(nfkc, mixed ++ normalization_text));
@@ -38,6 +41,7 @@ pub fn benchmarkMain(b: *testingx.B) !void {
     try b.add("ASCII/Graphemes", segments(segment.graphemes, ascii));
     try b.add("ASCII/Words", segments(segment.words, ascii));
     try b.add("ASCII/Sentences", segments(segment.sentences, ascii));
+    try b.add("ASCII/LineBreak", lineBreaks(.{ .words = false }, ascii));
     try b.add("ASCII/NFC", mapping(nfc, ascii));
     try b.add("ASCII/Upper", mapping(unicode.upper, ascii));
     try b.add("ASCII/Bidi", resolve(ascii_line));
@@ -67,6 +71,9 @@ const mixed_utf8 =
 
 const ascii_line =
     "The quick brown fox (jumps) over the lazy dog. It can't be 3.14, she said.\n";
+
+const thai_line =
+    "ภาษาไทยไม่มีช่องว่างระหว่างคำ\n";
 
 const normalization_text =
     "A\u{030A} \u{00C5} café naïve ﬁ ǆ ẛ ﬃ \u{212B} \u{1E0A} \u{1E0C}" ++
@@ -136,6 +143,24 @@ fn segments(comptime iterate: anytype, comptime utf8: []const u8) testingx.Funct
             while (try b.loop()) {
                 var iterator = iterate(code_points);
                 while (iterator.next()) |part| sink +%= part.len;
+            }
+        }
+    }.run;
+}
+
+/// Find every place where a line of `utf8` may wrap.
+fn lineBreaks(
+    comptime options: linebreak.Options,
+    comptime utf8: []const u8,
+) testingx.Function {
+    return struct {
+        fn run(b: *testingx.B) !void {
+            b.setBytes(utf8.len);
+            var sink: usize = 0;
+            defer b.keepAlive(sink);
+            while (try b.loop()) {
+                var iterator: linebreak.Iterator(options) = .init(utf8);
+                while (iterator.next()) |end| sink +%= end;
             }
         }
     }.run;

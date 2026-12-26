@@ -11,6 +11,7 @@ const testing = std.testing;
 
 const text = @import("text");
 const bidi = text.bidi;
+const linebreak = text.linebreak;
 const normalize = text.normalize;
 const segment = text.segment;
 const unicode = text.unicode;
@@ -152,6 +153,47 @@ test "enumerated properties" {
         null,
         segment.sentenceBreak,
     );
+}
+
+test "LineBreak.txt" {
+    const Raw = enum {
+        // zig fmt: off
+        AI, AK, AL, AP, AS, B2, BA, BB, BK, CB, CJ, CL, CM, CP, CR, EB, EM,
+        EX, GL, H2, H3, HH, HL, HY, ID, IN, IS, JL, JT, JV, LF, NL, NS, NU,
+        OP, PO, PR, QU, RI, SA, SG, SP, SY, VF, VI, WJ, XX, ZW, ZWJ,
+        // zig fmt: on
+    };
+    const raw = try enumerated(Raw, testing.allocator, @embedFile("LineBreak.txt"), null);
+    defer testing.allocator.free(raw);
+    for (raw, 0..) |value, index| {
+        const cp: u21 = @intCast(index);
+        errdefer std.debug.print("U+{X:0>4}\n", .{cp});
+        const category = unicode.category(cp);
+        const expected: linebreak.Class = switch (value) {
+            // LB1
+            .AI, .SG, .XX => .AL,
+            .CJ => .NS,
+            .SA => switch (category) {
+                .Mn, .Mc => .CM,
+                else => switch (unicode.script(cp)) {
+                    .Thai, .Lao, .Khmer => .SA,
+                    // The extended blocks are for languages without weights.
+                    .Myanmar => if (cp < 0x1040) .SA else .AL,
+                    else => .AL,
+                },
+            },
+            // LB15a, LB15b
+            .QU => switch (category) {
+                .Pi => .initial_quote,
+                .Pf => .final_quote,
+                else => .QU,
+            },
+            // LB28a
+            .AL => if (cp == 0x25CC) .dotted_circle else .AL,
+            inline else => |tag| @field(linebreak.Class, @tagName(tag)),
+        };
+        try testing.expectEqual(expected, linebreak.class(cp));
+    }
 }
 
 test "binary properties" {

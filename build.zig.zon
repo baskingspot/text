@@ -25,6 +25,7 @@
         "src",
         "LICENSE",
         "LICENSE-UNICODE",
+        "LICENSE-WORDS",
         "README.md",
         "THIRD_PARTY.md",
     },

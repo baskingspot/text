@@ -1,6 +1,6 @@
 //! Cut `test/data` from the UCD conformance files.
 //!
-//! The three break tests are small and stay whole. The others keep the start
+//! The grapheme, word, and sentence tests are small and stay whole. The others keep the start
 //! of each `@Part` section, which holds the hand-picked cases, and an even
 //! sample of the rest. Comments go, except the header with the release and the
 //! license.
@@ -23,6 +23,7 @@ const files = [_]File{
     .{ .path = "auxiliary/GraphemeBreakTest.txt" },
     .{ .path = "auxiliary/WordBreakTest.txt" },
     .{ .path = "auxiliary/SentenceBreakTest.txt" },
+    .{ .path = "auxiliary/LineBreakTest.txt", .stride = 13 },
     .{ .path = "NormalizationTest.txt", .head = 40, .stride = 31 },
     .{ .path = "BidiTest.txt", .stride = 211 },
     .{ .path = "BidiCharacterTest.txt", .head = 200, .stride = 211 },
