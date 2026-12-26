@@ -220,12 +220,19 @@ fn resolve(comptime utf8: []const u8) testingx.Function {
             defer b.allocator.free(code_points);
             b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
 
+            const scratch = try b.allocator.alloc(bidi.Scratch, code_points.len);
+            defer b.allocator.free(scratch);
+            const levels = try b.allocator.alloc(u8, code_points.len);
+            defer b.allocator.free(levels);
+            const order = try b.allocator.alloc(usize, code_points.len);
+            defer b.allocator.free(order);
+
             var sink: usize = 0;
             defer b.keepAlive(sink);
             while (try b.loop()) {
-                const resolved = try bidi.resolve(b.allocator, code_points, .auto);
-                defer resolved.deinit(b.allocator);
-                sink +%= resolved.order.len;
+                const paragraph_level = bidi.resolve(code_points, .auto, scratch, levels);
+                bidi.reorder(code_points, paragraph_level, levels, order);
+                sink +%= order[0];
             }
         }
     }.run;

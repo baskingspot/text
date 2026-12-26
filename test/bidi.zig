@@ -6,12 +6,15 @@
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
+const testing = std.testing;
 
 const text = @import("text");
 const bidi = text.bidi;
 const Class = bidi.Class;
 
 const generate = @import("generate.zig");
+const paragraphs = @import("paragraph.zig");
+const Resolved = paragraphs.Resolved;
 
 /// BD2.
 const max_depth = 125;
@@ -51,7 +54,8 @@ fn paragraphLevel(arena: Allocator, input: []const u21) !u8 {
     return ruleP3(ruleP2(try classify(arena, input)));
 }
 
-fn resolve(arena: Allocator, input: []const u21, paragraph_level: u8) !bidi.Resolved {
+/// P1-I2: the levels before the line rules, of the characters X9 keeps.
+fn embed(arena: Allocator, input: []const u21, paragraph_level: u8) ![]Character {
     const paragraph = try classify(arena, input);
     ruleX1(paragraph, paragraph_level);
     const kept = try ruleX9(arena, paragraph);
@@ -69,6 +73,11 @@ fn resolve(arena: Allocator, input: []const u21, paragraph_level: u8) !bidi.Reso
         ruleI1(sequence);
         ruleI2(sequence);
     }
+    return kept;
+}
+
+fn resolve(arena: Allocator, input: []const u21, paragraph_level: u8) !Resolved {
+    const kept = try embed(arena, input, paragraph_level);
     ruleL1(kept, paragraph_level);
 
     const levels = try arena.alloc(u8, input.len);
@@ -720,20 +729,20 @@ fn agreeBetween(comptime prefix: []const u21, comptime suffix: []const u21) gene
         fn check(arena: Allocator, input: []const u21) !bool {
             const paragraph = try std.mem.concat(arena, u21, &.{ prefix, input, suffix });
             const level = try paragraphLevel(arena, paragraph);
-            const expected = [_]bidi.Resolved{
+            const expected = [_]Resolved{
                 try resolve(arena, paragraph, 0),
                 try resolve(arena, paragraph, 1),
             };
             return bidi.paragraphLevel(paragraph) == level and
-                isEqual(expected[level], try bidi.resolve(arena, paragraph, .auto)) and
-                isEqual(expected[0], try bidi.resolve(arena, paragraph, .ltr)) and
-                isEqual(expected[1], try bidi.resolve(arena, paragraph, .rtl));
+                isEqual(expected[level], try paragraphs.resolve(arena, paragraph, .auto)) and
+                isEqual(expected[0], try paragraphs.resolve(arena, paragraph, .ltr)) and
+                isEqual(expected[1], try paragraphs.resolve(arena, paragraph, .rtl));
         }
     }.check;
 }
 
 /// The levels of the characters X9 removes are unspecified.
-fn isEqual(expected: bidi.Resolved, actual: bidi.Resolved) bool {
+fn isEqual(expected: Resolved, actual: Resolved) bool {
     if (expected.paragraph_level != actual.paragraph_level) return false;
     if (expected.levels.len != actual.levels.len) return false;
     if (!std.mem.eql(usize, expected.order, actual.order)) return false;
@@ -744,6 +753,90 @@ fn isEqual(expected: bidi.Resolved, actual: bidi.Resolved) bool {
 }
 
 const agree = agreeBetween(&.{}, &.{});
+
+/// A check that each of the two lines around every break has the order that the
+/// reference gives it.
+fn agreeOnLines(arena: Allocator, input: []const u21) !bool {
+    const scratch = try arena.alloc(bidi.Scratch, input.len);
+    const levels = try arena.alloc(u8, input.len);
+    for ([_]bidi.Direction{ .ltr, .rtl }, 0..) |direction, paragraph_level| {
+        const level = bidi.resolve(input, direction, scratch, levels);
+        const kept = try embed(arena, input, @intCast(paragraph_level));
+        for (0..input.len + 1) |cut| {
+            const split = for (kept, 0..) |character, index| {
+                if (character.index >= cut) break index;
+            } else kept.len;
+            const lines = [_]struct { usize, usize, []const Character }{
+                .{ 0, cut, kept[0..split] },
+                .{ cut, input.len, kept[split..] },
+            };
+            for (lines) |line| {
+                const start, const end, const characters = line;
+                const reference = try arena.dupe(Character, characters);
+                ruleL1(reference, @intCast(paragraph_level));
+                const line_levels = try arena.dupe(u8, levels[start..end]);
+                const order =
+                    try paragraphs.reorder(arena, input[start..end], level, line_levels);
+                const expected = try ruleL2(arena, reference);
+                if (order.len != expected.len) return false;
+                for (order, expected) |actual, index| {
+                    if (start + actual != index) return false;
+                }
+                for (reference) |character| {
+                    if (line_levels[character.index - start] != character.level) return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+test "lines of a paragraph" {
+    const alphabet = [_]u21{
+        l, r, al, en, an, ws, ws, s, on, bn, lri, rli, pdi, rle, pdf, '(', ')',
+    };
+    try generate.exhaustive(agreeOnLines, &alphabet, 2);
+    try generate.random(agreeOnLines, &alphabet, 16, 500);
+}
+
+test "a removed character stays in the run around it" {
+    // Shaping needs a joiner to have the level of the character before it. Only
+    // inside white space that L1 resets, it goes along.
+    const zwj = 0x200D;
+    const input = [_]u21{ rle, al, ws, zwj, ws, zwj, s, zwj, al, zwj };
+    var scratch: [input.len]bidi.Scratch = undefined;
+    var levels: [input.len]u8 = undefined;
+    var order: [input.len]usize = undefined;
+    try testing.expectEqual(0, bidi.resolve(&input, .ltr, &scratch, &levels));
+    try testing.expectEqualSlices(u8, &.{ 0, 1, 1, 1, 1, 1, 1, 1, 1, 1 }, &levels);
+    bidi.reorder(&input, 0, &levels, &order);
+    try testing.expectEqualSlices(u8, &.{ 0, 1, 0, 0, 0, 0, 0, 1, 1, 1 }, &levels);
+    try testing.expectEqualSlices(usize, &.{ 0, 1, 2, 3, 4, 5, 6, 9, 8, 7 }, &order);
+}
+
+test "X8 ends every embedding, override, and isolate" {
+    // B PDI a RLE a PDI b, alone and after formatting that is still open. 130
+    // initiators pass the depth limit.
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const tail = [_]u21{ b, pdi, l, rle, l, pdi, l };
+    const kept = [_]usize{ 0, 1, 2, 4, 5, 6 };
+    const alone = try paragraphs.resolve(arena.allocator(), &tail, .ltr);
+    inline for (.{ rle, rlo, rli }) |initiator| inline for (.{ 1, 130 }) |count| {
+        const input = comptime repeat(&.{initiator}, count) ++ tail;
+        const resolved = try paragraphs.resolve(arena.allocator(), &input, .ltr);
+        for (kept, [_]u8{ 0, 0, 0, 2, 2, 2 }) |index, level| {
+            try testing.expectEqual(level, alone.levels[index]);
+            try testing.expectEqual(level, resolved.levels[count + index]);
+        }
+    };
+
+    // The PDI does not close the isolate before the separator, which would put
+    // the initiator between two R.
+    const open = [_]u21{ r, rli, l, b, pdi, r };
+    const resolved = try paragraphs.resolve(arena.allocator(), &open, .ltr);
+    try testing.expectEqualSlices(u8, &.{ 1, 0, 2, 0, 1, 1 }, resolved.levels);
+}
 
 test "every short sequence of classes and brackets" {
     const alphabet = [_]u21{

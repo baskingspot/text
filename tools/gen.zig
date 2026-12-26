@@ -116,7 +116,13 @@ fn generate(arena: Allocator, ucd: Ucd, w: *Writer) !void {
         try parseAliases(arena, try ucd.read("PropertyValueAliases.txt"), "bc"),
     );
     try writeEnum(w, "BidiClass", "u8", "The Bidi_Class property.", bidi.names);
-    try writeTable(u8, arena, w, "bidi_class", try narrow(arena, bidi.values));
+    try writeBidi(
+        arena,
+        w,
+        bidi,
+        try ucd.read("BidiBrackets.txt"),
+        unicode_data.decompositions,
+    );
 
     const grapheme = try parseProperty(
         arena,
@@ -208,12 +214,6 @@ fn generate(arena: Allocator, ucd: Ucd, w: *Writer) !void {
     try writeCompositions(arena, w, unicode_data.decompositions, exclusions);
 
     // Bidi.
-    try writeBrackets(
-        arena,
-        w,
-        try ucd.read("BidiBrackets.txt"),
-        unicode_data.decompositions,
-    );
     try writeMirrors(arena, w, try ucd.read("BidiMirroring.txt"));
 }
 
@@ -964,12 +964,19 @@ fn writeCompositions(
     try writeRows(w, "compositions", 2, rows.items);
 }
 
-fn writeBrackets(
+/// Every paired bracket has class ON, so a code after the classes can name the
+/// bracket instead.
+fn writeBidi(
     arena: Allocator,
     w: *Writer,
+    classes: Property,
     data: []const u8,
     decompositions: []const Decomposition,
 ) !void {
+    const first_bracket = std.mem.alignForward(usize, classes.names.len, 2);
+    const values = try arena.dupe(u8, try narrow(arena, classes.values));
+    const neutral = try nameIndex(classes.names, "ON");
+
     // BD16 pairs a bracket with the canonical equivalent of its partner too, so
     // name every pair by a closing bracket that does not decompose.
     var canonical: std.array_hash_map.Auto(u21, u21) = .empty;
@@ -978,32 +985,38 @@ fn writeBrackets(
             try canonical.put(arena, entry.cp, entry.to[0]);
         }
     }
-    var opening: std.ArrayList([2]u21) = .empty;
-    var closing: std.ArrayList([2]u21) = .empty;
+    var pairs: std.array_hash_map.Auto(u21, void) = .empty;
+    var opening: usize = 0;
+    var closing: usize = 0;
     var previous: u21 = 0;
     var lines: Lines = .init(data);
     while (try lines.next()) |line| {
         const cp = try line.codePoint();
         if (cp <= previous) return error.OutOfOrder;
         previous = cp;
-        const pair = try parseCodePoint(try line.field(0));
+        if (values[cp] != neutral) return error.UnexpectedClass;
+        const partner = try parseCodePoint(try line.field(0));
         const kind = try line.field(1);
-        if (std.mem.eql(u8, kind, "o")) {
-            try opening.append(arena, .{ cp, canonical.get(pair) orelse pair });
-        } else if (std.mem.eql(u8, kind, "c")) {
-            try closing.append(arena, .{ cp, canonical.get(cp) orelse cp });
-        } else return error.UnknownBracketType;
+        const closes = std.mem.eql(u8, kind, "c");
+        if (!closes and !std.mem.eql(u8, kind, "o")) return error.UnknownBracketType;
+        if (closes) closing += 1 else opening += 1;
+        const name = if (closes) cp else partner;
+        const pair = try pairs.getOrPut(arena, canonical.get(name) orelse name);
+        const code = first_bracket + 2 * pair.index + @intFromBool(closes);
+        values[cp] = std.math.cast(u8, code) orelse return error.TooManyBrackets;
     }
-    if (opening.items.len == 0 or opening.items.len != closing.items.len) {
-        return error.UnpairedBracket;
-    }
-    try w.writeAll(
+    if (opening == 0 or opening != closing) return error.UnpairedBracket;
+
+    try w.print(
         \\
-        \\/// Each paired bracket, ascending, and the closing bracket that names its
-        \\/// pair. Canonically equivalent pairs have one name.
-    );
-    try writeRows(w, "opening_brackets", 2, opening.items);
-    try writeRows(w, "closing_brackets", 2, closing.items);
+        \\/// Values of `bidi` from here on are paired brackets, of class ON. Each pair
+        \\/// has two: the opening bracket, which is even, and the closing one after it.
+        \\/// Canonically equivalent pairs share them.
+        \\pub const first_bracket = {d};
+        \\
+        \\/// A `BidiClass`, or a paired bracket.
+    , .{first_bracket});
+    try writeTable(u8, arena, w, "bidi", values);
 }
 
 fn writeMirrors(arena: Allocator, w: *Writer, data: []const u8) !void {

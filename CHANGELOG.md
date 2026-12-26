@@ -14,7 +14,7 @@ All notable changes to text are recorded here. The format follows
 - `unicode.toUpperFull`, `toLowerFull`, and `toTitleFull` expand to up to three code points. `unicode.upper`, `lower`, and `title` map a string; `lower` applies the Final_Sigma rule. `unicode.fold` and `foldSimple` are case folding.
 - `normalize.normalize` and `normalize.isNormalized` implement NFC, NFD, NFKC, and NFKD from UAX #15.
 - `segment.graphemes`, `words`, and `sentences` implement the UAX #29 boundaries, with `isGraphemeBoundary`, `isWordBoundary`, and `isSentenceBoundary` for one position. Graphemes take valid UTF-8 and byte offsets; words and sentences take code points.
-- `bidi.resolve` implements UAX #9 for one paragraph, and `bidi.mirror` exposes the data rule L4 needs.
+- `bidi.resolve` gives the UAX #9 levels of one paragraph, and `bidi.reorder` the visual order of each of its lines. Neither allocates: the caller supplies the buffers. The order includes the characters that rule X9 removes, which `bidi.isRemoved` names. `bidi.mirror` exposes the data rule L4 needs.
 - `unicode.version` names the Unicode release the tables come from, 18.0.0.
 - `segment.nextGraphemeBoundary`, `previousGraphemeBoundary`, `graphemeEnd`, and `graphemeStart` find the cluster boundaries around a byte offset. `segment.repairGraphemes` finds how far an edit changes the clusters after it, and `segment.isEmoji` tells whether to show a cluster as an emoji.
 - `segment.Graphemes`, `segment.Words`, and `segment.Sentences` name their constructor, `init(input)`, and require every field.

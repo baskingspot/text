@@ -7,7 +7,6 @@ const Allocator = std.mem.Allocator;
 const testing = std.testing;
 
 const text = @import("text");
-const bidi = text.bidi;
 const normalize = text.normalize;
 const unicode = text.unicode;
 
@@ -161,21 +160,6 @@ test "fold frees everything when an allocation fails" {
 
 fn mapOnly(allocator: Allocator, map: *const fn (Allocator, []const u21) anyerror![]u21) !void {
     allocator.free(try map(allocator, long));
-}
-
-test "bidi.resolve frees everything when an allocation fails" {
-    for (std.enums.values(bidi.Direction)) |direction| {
-        try expectNoLeak(resolveOnly, .{direction});
-    }
-}
-
-fn resolveOnly(allocator: Allocator, direction: bidi.Direction) !void {
-    // Matched and unmatched isolates, brackets, an override, and a number.
-    const input: [10][14]u21 = @splat(.{
-        'a', '(', 0x2067, 0x05D0, '[', 'b', ']', 0x2069, ')', 0x202E, '1', 0x202C, 0x2066, 0x0627,
-    });
-    const resolved = try bidi.resolve(allocator, @ptrCast(&input), direction);
-    resolved.deinit(allocator);
 }
 
 /// Long enough that the output grows several times.

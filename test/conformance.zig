@@ -15,6 +15,8 @@ const linebreak = text.linebreak;
 const normalize = text.normalize;
 const segment = text.segment;
 
+const paragraph = @import("paragraph.zig");
+
 test "GraphemeBreakTest.txt" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
@@ -212,7 +214,7 @@ test "BidiTest.txt" {
         for ([_]bidi.Direction{ .auto, .ltr, .rtl }, 0..) |direction, bit| {
             if (bits >> @intCast(bit) & 1 == 0) continue;
             errdefer std.debug.print("{t}: ", .{direction});
-            const resolved = try bidi.resolve(allocator, input.items, direction);
+            const resolved = try paragraph.resolve(allocator, input.items, direction);
             try expectResolved(allocator, levels, order, resolved);
         }
     }
@@ -234,7 +236,7 @@ test "BidiCharacterTest.txt" {
         const direction = directions[try std.fmt.parseInt(usize, fields.next().?, 10)];
         const paragraph_level = try std.fmt.parseInt(u8, fields.next().?, 10);
 
-        const resolved = try bidi.resolve(allocator, input, direction);
+        const resolved = try paragraph.resolve(allocator, input, direction);
         try testing.expectEqual(paragraph_level, resolved.paragraph_level);
         try expectResolved(allocator, fields.next().?, fields.next().?, resolved);
     }
@@ -245,7 +247,7 @@ fn expectResolved(
     allocator: Allocator,
     levels: []const u8,
     order: []const u8,
-    resolved: bidi.Resolved,
+    resolved: paragraph.Resolved,
 ) !void {
     var index: usize = 0;
     var tokens = std.mem.tokenizeAny(u8, levels, " \t");

@@ -31,7 +31,7 @@ on.
 - `segment.nextGraphemeBoundary` and `previousGraphemeBoundary` move a cursor, `segment.repairGraphemes` finds how far an edit changes the clusters after it, and `segment.isEmoji` tells whether to show a cluster as an emoji.
 - `linebreak.Iterator` implements UAX #14 over UTF-8. `Iterator(.{ .words = true })` also breaks between the words of Thai, Lao, Khmer, and Burmese, which have no spaces between them. It adds 64 KiB of weights to your program; `.words = false` does not.
 - `linebreak.words` answers whether a word of those languages starts at one place, for moving a cursor or selecting a word.
-- `bidi.resolve` implements UAX #9 for one paragraph: explicit levels and isolates, weak and neutral types, bracket pairs, implicit levels, and reordering. `bidi.mirror` exposes the glyph mapping that rule L4 needs.
+- `bidi.resolve` and `bidi.reorder` implement UAX #9: `resolve` gives the levels of one paragraph, and `reorder` the visual order of each line after you wrap it. They allocate nothing. You supply the buffers, as long as the text, and can use them again. `bidi.mirror` exposes the glyph mapping that rule L4 needs.
 
 Not implemented:
 

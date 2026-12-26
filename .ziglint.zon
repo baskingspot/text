@@ -20,6 +20,7 @@
         "test/generate.zig",
         "test/linebreak.zig",
         "test/normalize.zig",
+        "test/paragraph.zig",
         "test/segment.zig",
         "test/ucd.zig",
         "tools/excerpt.zig",
