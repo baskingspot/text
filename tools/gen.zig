@@ -86,6 +86,8 @@ fn generate(arena: Allocator, ucd: Ucd, w: *Writer) !void {
     const script = try parseProperty(arena, try ucd.read("Scripts.txt"), null, null);
     try writeEnum(w, "Script", "u8", "The Script property.", script.names);
     try writeTable(u8, arena, w, "script", try narrow(arena, script.values));
+    const value_aliases = try ucd.read("PropertyValueAliases.txt");
+    try writeScriptCodes(w, script.names, try parseAliases(arena, value_aliases, "sc"));
 
     const block = try parseProperty(arena, try ucd.read("Blocks.txt"), null, null);
     try writeEnum(w, "Block", "u16", "The Block property.", block.names);
@@ -113,7 +115,7 @@ fn generate(arena: Allocator, ucd: Ucd, w: *Writer) !void {
         arena,
         try ucd.read("extracted/DerivedBidiClass.txt"),
         null,
-        try parseAliases(arena, try ucd.read("PropertyValueAliases.txt"), "bc"),
+        try parseAliases(arena, value_aliases, "bc"),
     );
     try writeEnum(w, "BidiClass", "u8", "The Bidi_Class property.", bidi.names);
     try writeBidi(
@@ -583,6 +585,17 @@ fn writeEnum(
             else => byte,
         });
         try w.writeAll(",\n");
+    }
+    try w.writeAll("};\n");
+}
+
+fn writeScriptCodes(w: *Writer, names: []const []const u8, codes: Aliases) !void {
+    try w.writeAll("\n/// The ISO 15924 code of each script, in the order of `Script`.");
+    try w.writeAll("\npub const script_codes = [_][4]u8{\n");
+    for (names) |name| {
+        const code = codes.get(name) orelse return error.UnknownAlias;
+        if (code.len != 4) return error.BadScriptCode;
+        try w.print("    \"{s}\".*,\n", .{code});
     }
     try w.writeAll("};\n");
 }

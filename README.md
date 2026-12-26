@@ -24,7 +24,7 @@ on.
 
 - `unicode.category` returns the general category as a `Category`, from `Lu` to `Cn`. The group predicates `isLetter`, `isMark`, `isNumber`, `isPunctuation`, `isSymbol`, `isSeparator`, and `isOther` are that answer checked against a set.
 - `unicode.isIdStart` and `unicode.isIdContinue` are UAX #31 identifiers. The `xid` forms are the NFKC-closed versions. `_` and `$` are not ID_Start; a language that allows them adds that rule.
-- `unicode.isWhiteSpace` is the White_Space property. `unicode.script` and `unicode.block` answer the Script and Block properties.
+- `unicode.isWhiteSpace` is the White_Space property. `unicode.script` and `unicode.block` answer the Script and Block properties, and `unicode.scriptCode` gives the ISO 15924 code of a script, such as `Latn`.
 - `unicode.toUpper`, `toLower`, and `toTitle` are the simple one-to-one case mappings. The `Full` forms expand to up to three code points, `unicode.upper` and `unicode.lower` map a string, and `unicode.fold` is full case folding. `lower` applies the Final_Sigma rule.
 - `normalize.normalize` implements NFC, NFD, NFKC, and NFKD from UAX #15, and `normalize.isNormalized` checks a string.
 - `segment.graphemes`, `segment.words`, and `segment.sentences` implement the UAX #29 boundaries, and the `is…Boundary` predicates answer one position. Graphemes take valid UTF-8 and byte offsets. Words and sentences take code points.

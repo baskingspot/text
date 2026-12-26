@@ -20,6 +20,7 @@ const data_files = [_][]const u8{
     "LineBreak.txt",
     "NormalizationTest.txt",
     "PropList.txt",
+    "PropertyValueAliases.txt",
     "Scripts.txt",
     "SpecialCasing.txt",
     "UnicodeData.txt",

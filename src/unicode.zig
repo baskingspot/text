@@ -124,6 +124,11 @@ pub fn script(cp: u21) Script {
     return @fromBackingInt(tables.script.get(cp));
 }
 
+/// The ISO 15924 code of a script, such as `"Latn"`. Unknown is `"Zzzz"`.
+pub fn scriptCode(script_value: Script) [4]u8 {
+    return tables.script_codes[@backingInt(script_value)];
+}
+
 /// The block of `cp`, from the Block property. Code points between blocks are
 /// `.No_Block`.
 pub fn block(cp: u21) Block {
@@ -406,6 +411,10 @@ test "scripts" {
     try testing.expectEqual(Script.Common, script('0'));
     try testing.expectEqual(Script.Inherited, script(0x0300));
     try testing.expectEqual(Script.Unknown, script(0x10FFFF));
+
+    try testing.expectEqualStrings("Latn", &scriptCode(.Latin));
+    try testing.expectEqualStrings("Zinh", &scriptCode(.Inherited));
+    try testing.expectEqualStrings("Zzzz", &scriptCode(.Unknown));
 }
 
 test "blocks" {

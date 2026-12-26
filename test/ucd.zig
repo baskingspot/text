@@ -155,6 +155,24 @@ test "enumerated properties" {
     );
 }
 
+test "script codes" {
+    var codes: std.enums.EnumMap(unicode.Script, []const u8) = .{};
+    var lines = std.mem.splitScalar(u8, @embedFile("PropertyValueAliases.txt"), '\n');
+    while (lines.next()) |line| {
+        var fields = std.mem.tokenizeAny(u8, line, " ;");
+        if (!std.mem.eql(u8, fields.next() orelse continue, "sc")) continue;
+        const code = fields.next().?;
+        const name = fields.next().?;
+        // No character has this script.
+        if (std.mem.eql(u8, name, "Katakana_Or_Hiragana")) continue;
+        codes.put(try parseValue(unicode.Script, name), code);
+    }
+    for (std.enums.values(unicode.Script)) |script| {
+        const expected = codes.get(script) orelse return error.NoCode;
+        try testing.expectEqualStrings(expected, &unicode.scriptCode(script));
+    }
+}
+
 test "LineBreak.txt" {
     const Raw = enum {
         // zig fmt: off
