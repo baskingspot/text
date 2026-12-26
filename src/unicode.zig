@@ -22,6 +22,8 @@ const tables = @import("tables.zig");
 pub const Block = tables.Block;
 /// A Unicode general category, `Lu` through `Cn`.
 pub const Category = tables.Category;
+/// How a letter joins its neighbors, `U` when it does not.
+pub const JoiningType = tables.JoiningType;
 /// A Unicode script, from `Scripts.txt`.
 pub const Script = tables.Script;
 /// The Unicode release the tables come from, such as `"18.0.0"`.
@@ -127,6 +129,12 @@ pub fn script(cp: u21) Script {
 /// The ISO 15924 code of a script, such as `"Latn"`. Unknown is `"Zzzz"`.
 pub fn scriptCode(script_value: Script) [4]u8 {
     return tables.script_codes[@backingInt(script_value)];
+}
+
+/// The Joining_Type property, which decides the forms of Arabic letters and of
+/// others that connect.
+pub fn joiningType(cp: u21) JoiningType {
+    return @fromBackingInt(tables.joining_type.get(cp));
 }
 
 /// The block of `cp`, from the Block property. Code points between blocks are
@@ -415,6 +423,14 @@ test "scripts" {
     try testing.expectEqualStrings("Latn", &scriptCode(.Latin));
     try testing.expectEqualStrings("Zinh", &scriptCode(.Inherited));
     try testing.expectEqualStrings("Zzzz", &scriptCode(.Unknown));
+}
+
+test "joining types" {
+    try testing.expectEqual(JoiningType.D, joiningType(0x0628));
+    try testing.expectEqual(JoiningType.R, joiningType(0x0627));
+    try testing.expectEqual(JoiningType.T, joiningType(0x064E));
+    try testing.expectEqual(JoiningType.C, joiningType(0x200D));
+    try testing.expectEqual(JoiningType.U, joiningType('A'));
 }
 
 test "blocks" {

@@ -89,6 +89,15 @@ fn generate(arena: Allocator, ucd: Ucd, w: *Writer) !void {
     const value_aliases = try ucd.read("PropertyValueAliases.txt");
     try writeScriptCodes(w, script.names, try parseAliases(arena, value_aliases, "sc"));
 
+    const joining = try parseProperty(
+        arena,
+        try ucd.read("extracted/DerivedJoiningType.txt"),
+        null,
+        try parseAliases(arena, value_aliases, "jt"),
+    );
+    try writeEnum(w, "JoiningType", "u8", "The Joining_Type property.", joining.names);
+    try writeTable(u8, arena, w, "joining_type", try narrow(arena, joining.values));
+
     const block = try parseProperty(arena, try ucd.read("Blocks.txt"), null, null);
     try writeEnum(w, "Block", "u16", "The Block property.", block.names);
     try writeBlocks(arena, w, block);
@@ -214,6 +223,7 @@ fn generate(arena: Allocator, ucd: Ucd, w: *Writer) !void {
     try writeTable(u8, arena, w, "combining_class", unicode_data.combining_class);
     try writeDecompositions(arena, w, unicode_data.decompositions);
     try writeCompositions(arena, w, unicode_data.decompositions, exclusions);
+    try writeSet(arena, w, "composition_excluded", exclusions);
 
     // Bidi.
     try writeMirrors(arena, w, try ucd.read("BidiMirroring.txt"));
@@ -953,14 +963,16 @@ fn writeCompositions(
     var rows: std.ArrayList([2]u21) = .empty;
     try rows.append(arena, .{ 0, 0 });
     var header: usize = 0;
+    var composites: std.ArrayList([3]u21) = .empty;
     for (compositions.items) |entry| {
         const second, const first, const composite = entry;
         if (values[second] == 0) {
             header = rows.items.len;
             values[second] = @intCast(header);
-            try rows.append(arena, .{ 0, 0 });
+            try rows.append(arena, .{ 0, second });
         }
         rows.items[header][0] += 1;
+        try composites.append(arena, .{ composite, @intCast(rows.items.len), @intCast(header) });
         try rows.append(arena, .{ first, composite });
     }
     try w.writeAll(
@@ -971,10 +983,22 @@ fn writeCompositions(
     try writeTable(u16, arena, w, "composition", values);
     try w.writeAll(
         \\
-        \\/// For each second code point, a header with the number of rows after it.
-        \\/// Each of those is a first code point, ascending, and the composite.
+        \\/// For each second code point, a header with the number of rows after it and
+        \\/// that code point. Each row is a first code point, ascending, and the
+        \\/// composite.
     );
     try writeRows(w, "compositions", 2, rows.items);
+
+    std.mem.sort([3]u21, composites.items, {}, lessRow(3));
+    try w.writeAll(
+        \\
+        \\/// Every composite, ascending, as the indexes of its row and its header in
+        \\/// `compositions`.
+        \\pub const composites = [_][2]u16{
+        \\
+    );
+    for (composites.items) |entry| try w.print("    .{{ {d}, {d} }},\n", .{ entry[1], entry[2] });
+    try w.writeAll("};\n");
 }
 
 /// Every paired bracket has class ON, so a code after the classes can name the

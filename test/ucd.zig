@@ -133,6 +133,8 @@ test "Blocks.txt" {
 test "enumerated properties" {
     const derived = @embedFile("DerivedCoreProperties.txt");
     try expectEnumerated(unicode.Script, @embedFile("Scripts.txt"), null, unicode.script);
+    const joining = @embedFile("DerivedJoiningType.txt");
+    try expectEnumerated(unicode.JoiningType, joining, null, unicode.joiningType);
     try expectEnumerated(bidi.Class, @embedFile("DerivedBidiClass.txt"), null, bidi.class);
     try expectEnumerated(segment.InCb, derived, "InCB", segment.indicConjunctBreak);
     try expectEnumerated(
@@ -382,6 +384,7 @@ fn parseValue(comptime T: type, name: []const u8) !T {
         });
         if (long.get(name)) |class| return class;
     }
+    if (T == unicode.JoiningType and std.mem.eql(u8, name, "Non_Joining")) return .U;
     for (std.enums.values(T)) |value| {
         if (matches(@tagName(value), name)) return value;
     }
@@ -570,6 +573,29 @@ test "only primary composites compose" {
         const expected = try reference.normalized(allocator, .nfc, input.items);
         const actual = try normalize.normalize(allocator, .nfc, input.items);
         try testing.expectEqualSlices(u21, expected, actual);
+    }
+}
+
+test "every code point that NFC keeps and NFD splits is a pair" {
+    var buffer: [256]u8 = undefined;
+    for (0..unicode.max_code_point + 1) |index| {
+        const cp: u21 = @intCast(index);
+        errdefer std.debug.print("U+{X:0>4}\n", .{cp});
+        var fixed: std.heap.FixedBufferAllocator = .init(&buffer);
+        const allocator = fixed.allocator();
+        const nfd = try normalize.normalize(allocator, .nfd, &.{cp});
+        const splits = !std.mem.eql(u21, nfd, &.{cp});
+        const kept = try normalize.isNormalized(allocator, .nfc, &.{cp});
+        try testing.expectEqual(!kept, normalize.isCompositionExcluded(cp));
+        const pair = normalize.decomposePair(cp) orelse {
+            try testing.expect(!splits or !kept);
+            continue;
+        };
+        try testing.expect(splits);
+        try testing.expect(kept);
+        try testing.expectEqual(cp, normalize.composePair(pair[0], pair[1]));
+        const parts = try normalize.normalize(allocator, .nfd, &pair);
+        try testing.expectEqualSlices(u21, nfd, parts);
     }
 }
 

@@ -56,11 +56,12 @@ files. The release, 18.0.0, is pinned by the URL and archive hash of the
 - The table is committed on purpose: a consumer's build must not download the
   UCD or compile the generator. The `ucd` dependency is lazy, and only
   `just regen` and `just conformance` fetch it.
-- The generator reads nineteen files: `UnicodeData.txt`,
+- The generator reads twenty files: `UnicodeData.txt`,
   `DerivedCoreProperties.txt`, `PropList.txt`, `Scripts.txt`, `Blocks.txt`,
   `SpecialCasing.txt`, `CaseFolding.txt`, `DerivedNormalizationProps.txt`,
   `BidiBrackets.txt`, `BidiMirroring.txt`, `PropertyValueAliases.txt`,
   `extracted/DerivedBidiClass.txt`, `extracted/DerivedBinaryProperties.txt`,
+  `extracted/DerivedJoiningType.txt`,
   the three `auxiliary/*BreakProperty.txt` files, `LineBreak.txt`,
   `EastAsianWidth.txt`, and `emoji/emoji-data.txt`.
 - `src/table.zig` holds the lookup code, and the generated file holds only data.

@@ -61,6 +61,60 @@ pub fn combiningClass(cp: u21) u8 {
     return tables.combining_class.get(cp);
 }
 
+/// The Full_Composition_Exclusion property: NFC never keeps this code point. It
+/// is a duplicate, such as the ohm sign, or stays in parts.
+pub fn isCompositionExcluded(cp: u21) bool {
+    return tables.composition_excluded.contains(cp);
+}
+
+/// The composite that NFC makes of a code point and the one after it, or null.
+/// Whether a mark between them blocks this is up to the caller.
+pub fn composePair(first: u21, second: u21) ?u21 {
+    if (first >= hangul.l_base and first < hangul.l_base + hangul.l_count and
+        second >= hangul.v_base and second < hangul.v_base + hangul.v_count)
+    {
+        const l_index = first - hangul.l_base;
+        const v_index = second - hangul.v_base;
+        return hangul.s_base + (l_index * hangul.v_count + v_index) * hangul.t_count;
+    }
+
+    if (first >= hangul.s_base and first < hangul.s_base + hangul.s_count and
+        (first - hangul.s_base) % hangul.t_count == 0 and
+        second > hangul.t_base and second < hangul.t_base + hangul.t_count)
+    {
+        return first + (second - hangul.t_base);
+    }
+
+    const index = tables.composition.get(second);
+    if (index == 0) return null;
+    const count, _ = tables.compositions[index];
+    const rows = tables.compositions[index + 1 ..][0..count];
+    const row = table.find(2, rows, first) orelse return null;
+    return row[1];
+}
+
+/// The pair that `composePair` makes `cp` from, or null. The first of them can
+/// be a composite too. A decomposition that NFC does not reverse is not a pair.
+pub fn decomposePair(cp: u21) ?[2]u21 {
+    if (cp >= hangul.s_base and cp < hangul.s_base + hangul.s_count) {
+        const index = cp - hangul.s_base;
+        const trailing = index % hangul.t_count;
+        if (trailing != 0) return .{ cp - trailing, hangul.t_base + trailing };
+        return .{
+            hangul.l_base + index / hangul.n_count,
+            hangul.v_base + index % hangul.n_count / hangul.t_count,
+        };
+    }
+
+    const found = std.sort.binarySearch([2]u16, &tables.composites, cp, struct {
+        fn order(wanted: u21, entry: [2]u16) std.math.Order {
+            return std.math.order(wanted, tables.compositions[entry[0]][1]);
+        }
+    }.order) orelse return null;
+    const row, const header = tables.composites[found];
+    return .{ tables.compositions[row][0], tables.compositions[header][1] };
+}
+
 const hangul = struct {
     const s_base: u21 = 0xAC00;
     const l_base: u21 = 0x1100;
@@ -153,31 +207,24 @@ fn compose(items: []u21) usize {
     return write;
 }
 
-fn composePair(first: u21, second: u21) ?u21 {
-    if (first >= hangul.l_base and first < hangul.l_base + hangul.l_count and
-        second >= hangul.v_base and second < hangul.v_base + hangul.v_count)
-    {
-        const l_index = first - hangul.l_base;
-        const v_index = second - hangul.v_base;
-        return hangul.s_base + (l_index * hangul.v_count + v_index) * hangul.t_count;
-    }
-
-    if (first >= hangul.s_base and first < hangul.s_base + hangul.s_count and
-        (first - hangul.s_base) % hangul.t_count == 0 and
-        second > hangul.t_base and second < hangul.t_base + hangul.t_count)
-    {
-        return first + (second - hangul.t_base);
-    }
-
-    const index = tables.composition.get(second);
-    if (index == 0) return null;
-    const count, _ = tables.compositions[index];
-    const rows = tables.compositions[index + 1 ..][0..count];
-    const row = table.find(2, rows, first) orelse return null;
-    return row[1];
-}
-
 const testing = std.testing;
+
+test "pairs" {
+    try testing.expectEqual(0x00C5, composePair('A', 0x030A));
+    try testing.expectEqual(.{ 'A', 0x030A }, decomposePair(0x00C5));
+    // Only the outer mark comes off.
+    try testing.expectEqual(.{ 0x00C5, 0x0301 }, decomposePair(0x01FA));
+    try testing.expectEqual(.{ 0x1100, 0x1161 }, decomposePair(0xAC00));
+    try testing.expectEqual(.{ 0xAC00, 0x11A8 }, decomposePair(0xAC01));
+    // A singleton and a composition exclusion.
+    try testing.expectEqual(null, decomposePair(0x212B));
+    try testing.expectEqual(null, decomposePair(0x0958));
+    try testing.expectEqual(null, composePair(0x0915, 0x093C));
+    try testing.expectEqual(null, decomposePair('A'));
+    try testing.expect(isCompositionExcluded(0x212B));
+    try testing.expect(isCompositionExcluded(0x0958));
+    try testing.expect(!isCompositionExcluded(0x00C5));
+}
 
 test "canonical decomposition and composition" {
     const allocator = testing.allocator;

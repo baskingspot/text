@@ -29,6 +29,7 @@ const data_files = [_][]const u8{
     "auxiliary/WordBreakProperty.txt",
     "emoji/emoji-data.txt",
     "extracted/DerivedBidiClass.txt",
+    "extracted/DerivedJoiningType.txt",
 };
 
 pub fn build(b: *std.Build) void {
