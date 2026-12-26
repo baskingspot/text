@@ -249,6 +249,7 @@ fn generate(arena: Allocator, ucd: Ucd, w: *Writer) !void {
     try writeDecompositions(arena, w, unicode_data.decompositions);
     try writeCompositions(arena, w, unicode_data.decompositions, exclusions);
     try writeSet(arena, w, "composition_excluded", exclusions);
+    try writeExcluded(arena, w, unicode_data.decompositions, exclusions);
 
     // Bidi.
     try writeMirrors(arena, w, try ucd.read("BidiMirroring.txt"));
@@ -1024,6 +1025,36 @@ fn writeCompositions(
     );
     for (composites.items) |entry| try w.print("    .{{ {d}, {d} }},\n", .{ entry[1], entry[2] });
     try w.writeAll("};\n");
+}
+
+/// The canonical mappings that `writeCompositions` leaves out.
+fn writeExcluded(
+    arena: Allocator,
+    w: *Writer,
+    decompositions: []const Decomposition,
+    exclusions: []const bool,
+) !void {
+    var duplicates: std.ArrayList([2]u21) = .empty;
+    var pairs: std.ArrayList([3]u21) = .empty;
+    for (decompositions) |entry| {
+        if (entry.compatibility or !exclusions[entry.cp]) continue;
+        switch (entry.to.len) {
+            1 => try duplicates.append(arena, .{ entry.cp, entry.to[0] }),
+            2 => try pairs.append(arena, .{ entry.cp, entry.to[0], entry.to[1] }),
+            else => return error.BadDecomposition,
+        }
+    }
+    try w.writeAll(
+        \\
+        \\/// Each code point that is a duplicate, ascending, and the one it stands for.
+    );
+    try writeRows(w, "duplicates", 2, duplicates.items);
+    try w.writeAll(
+        \\
+        \\/// Each code point that splits into a pair but that nothing composes to,
+        \\/// ascending, and that pair.
+    );
+    try writeRows(w, "excluded_pairs", 3, pairs.items);
 }
 
 /// Every paired bracket has class ON, so a code after the classes can name the

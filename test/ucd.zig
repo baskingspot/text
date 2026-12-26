@@ -611,6 +611,30 @@ test "every code point that NFC keeps and NFD splits is a pair" {
     }
 }
 
+test "a step gives the canonical mapping of every code point" {
+    const reference = try loadReference();
+    for (0..unicode.max_code_point + 1) |index| {
+        const cp: u21 = @intCast(index);
+        errdefer std.debug.print("U+{X:0>4}\n", .{cp});
+        const step = normalize.decomposeStep(cp);
+        const mapping = reference.mappings.get(cp);
+        if (mapping == null or mapping.?.kind == .compatible) {
+            try testing.expectEqual(null, step);
+            continue;
+        }
+        const first, const second = step.?;
+        const to = mapping.?.to;
+        if (to.len < 3) {
+            try testing.expectEqual(to[0], first);
+            try testing.expectEqual(if (to.len == 2) to[1] else null, second);
+            continue;
+        }
+        // The reference splits a syllable with three jamo at once.
+        try testing.expectEqualSlices(u21, to[0..2], reference.mappings.get(first).?.to);
+        try testing.expectEqual(to[2], second);
+    }
+}
+
 test "a code point absent from Part 1 of NormalizationTest.txt normalizes to itself" {
     const reference = try loadReference();
     const listed = try filled(bool, testing.allocator, false);

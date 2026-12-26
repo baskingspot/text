@@ -15,6 +15,7 @@ All notable changes to text are recorded here. The format follows
 - `unicode.joiningType` answers the Joining_Type property, which decides the forms of Arabic letters.
 - `unicode.verticalOrientation` answers the Vertical_Orientation property of UAX #50: which characters stand upright in vertical text, which are rotated, and which take the vertical form of the font.
 - `normalize.composePair` and `normalize.decomposePair` compose two code points and split a composite, without an allocator. `normalize.isCompositionExcluded` names the code points that NFC never keeps.
+- `normalize.decomposeStep` gives one step of the canonical decomposition of a code point, also for those that NFC never keeps. It needs neither an allocator nor the compatibility data.
 - `normalize.normalize` and `normalize.isNormalized` implement NFC, NFD, NFKC, and NFKD from UAX #15.
 - `segment.graphemes`, `words`, and `sentences` implement the UAX #29 boundaries, with `isGraphemeBoundary`, `isWordBoundary`, and `isSentenceBoundary` for one position. Graphemes take valid UTF-8 and byte offsets; words and sentences take code points.
 - `bidi.resolve` gives the UAX #9 levels of one paragraph, and `bidi.reorder` the visual order of each of its lines. Neither allocates: the caller supplies the buffers. The order includes the characters that rule X9 removes, which `bidi.isRemoved` names. `bidi.mirror` exposes the data rule L4 needs.

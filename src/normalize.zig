@@ -115,6 +115,16 @@ pub fn decomposePair(cp: u21) ?[2]u21 {
     return .{ tables.compositions[row][0], tables.compositions[header][1] };
 }
 
+/// One step of the canonical decomposition of `cp`, or null if it has none. The
+/// second code point is null if `cp` is a duplicate, such as the ohm sign. This
+/// includes what NFC does not reverse, which `decomposePair` leaves out.
+pub fn decomposeStep(cp: u21) ?struct { u21, ?u21 } {
+    if (decomposePair(cp)) |pair| return .{ pair[0], pair[1] };
+    if (table.find(2, &tables.duplicates, cp)) |row| return .{ row[1], null };
+    const row = table.find(3, &tables.excluded_pairs, cp) orelse return null;
+    return .{ row[1], row[2] };
+}
+
 const hangul = struct {
     const s_base: u21 = 0xAC00;
     const l_base: u21 = 0x1100;
@@ -221,6 +231,11 @@ test "pairs" {
     try testing.expectEqual(null, decomposePair(0x0958));
     try testing.expectEqual(null, composePair(0x0915, 0x093C));
     try testing.expectEqual(null, decomposePair('A'));
+    try testing.expectEqual(.{ 0x00C5, null }, decomposeStep(0x212B));
+    try testing.expectEqual(.{ 0x0915, 0x093C }, decomposeStep(0x0958));
+    try testing.expectEqual(.{ 0x00C5, 0x0301 }, decomposeStep(0x01FA));
+    // A ligature is only compatible with its letters.
+    try testing.expectEqual(null, decomposeStep(0xFB01));
     try testing.expect(isCompositionExcluded(0x212B));
     try testing.expect(isCompositionExcluded(0x0958));
     try testing.expect(!isCompositionExcluded(0x00C5));
