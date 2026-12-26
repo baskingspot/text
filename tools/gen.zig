@@ -39,6 +39,12 @@ const line_break_names = [_][]const u8{
     "WJ", "ZW", "ZWJ", "dotted_circle", "initial_quote", "final_quote", "edge",
 };
 
+/// The Vertical_Orientation values, by the short names the file has.
+const vertical_orientation_codes = [_][]const u8{ "R", "Tr", "Tu", "U" };
+const vertical_orientation_names = [_][]const u8{
+    "rotated", "transformed_rotated", "transformed_upright", "upright",
+};
+
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
     const args = try init.minimal.args.toSlice(arena);
@@ -97,6 +103,25 @@ fn generate(arena: Allocator, ucd: Ucd, w: *Writer) !void {
     );
     try writeEnum(w, "JoiningType", "u8", "The Joining_Type property.", joining.names);
     try writeTable(u8, arena, w, "joining_type", try narrow(arena, joining.values));
+
+    const vertical = try parseProperty(
+        arena,
+        try ucd.read("VerticalOrientation.txt"),
+        null,
+        null,
+    );
+    try writeEnum(
+        w,
+        "VerticalOrientation",
+        "u8",
+        "The Vertical_Orientation property.",
+        &vertical_orientation_names,
+    );
+    const orientations = try arena.alloc(u8, code_points);
+    for (vertical.values, orientations) |value, *to| {
+        to.* = @intCast(try nameIndex(&vertical_orientation_codes, vertical.names[value]));
+    }
+    try writeTable(u8, arena, w, "vertical_orientation", orientations);
 
     const block = try parseProperty(arena, try ucd.read("Blocks.txt"), null, null);
     try writeEnum(w, "Block", "u16", "The Block property.", block.names);

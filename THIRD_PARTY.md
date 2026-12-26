@@ -31,6 +31,7 @@ Files read by the generator:
 - `PropertyValueAliases.txt`
 - `LineBreak.txt`
 - `EastAsianWidth.txt`
+- `VerticalOrientation.txt`
 
 The generated table holds:
 
@@ -53,6 +54,7 @@ The generated table holds:
   `BidiMirroring.txt`.
 - `Line_Break` after rule LB1, from `LineBreak.txt`, with the general categories,
   widths, and unassigned pictographs its rules read.
+- `Vertical_Orientation`, from `VerticalOrientation.txt`.
 - `Bidi_Class` from `extracted/DerivedBidiClass.txt`, including the `@missing`
   defaults for unassigned code points.
 

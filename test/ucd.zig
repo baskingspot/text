@@ -135,6 +135,8 @@ test "enumerated properties" {
     try expectEnumerated(unicode.Script, @embedFile("Scripts.txt"), null, unicode.script);
     const joining = @embedFile("DerivedJoiningType.txt");
     try expectEnumerated(unicode.JoiningType, joining, null, unicode.joiningType);
+    const vertical = @embedFile("VerticalOrientation.txt");
+    try expectEnumerated(unicode.VerticalOrientation, vertical, null, unicode.verticalOrientation);
     try expectEnumerated(bidi.Class, @embedFile("DerivedBidiClass.txt"), null, bidi.class);
     try expectEnumerated(segment.InCb, derived, "InCB", segment.indicConjunctBreak);
     try expectEnumerated(
@@ -383,6 +385,16 @@ fn parseValue(comptime T: type, name: []const u8) !T {
             .{ "European_Terminator", .ET },
         });
         if (long.get(name)) |class| return class;
+    }
+    // The data has the short names, and the package the long ones.
+    if (T == unicode.VerticalOrientation) {
+        const long: std.StaticStringMap(unicode.VerticalOrientation) = .initComptime(.{
+            .{ "R", .rotated },
+            .{ "U", .upright },
+            .{ "Tr", .transformed_rotated },
+            .{ "Tu", .transformed_upright },
+        });
+        return long.get(name) orelse error.UnknownValue;
     }
     if (T == unicode.JoiningType and std.mem.eql(u8, name, "Non_Joining")) return .U;
     for (std.enums.values(T)) |value| {

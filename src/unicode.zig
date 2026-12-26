@@ -28,6 +28,12 @@ pub const JoiningType = tables.JoiningType;
 pub const Script = tables.Script;
 /// The Unicode release the tables come from, such as `"18.0.0"`.
 pub const version = tables.version;
+/// How a character stands in vertical text, from UAX #50. Kanji, most kana, and
+/// Hangul are `upright`, and Latin letters, digits, and Arabic are `rotated` by
+/// 90 degrees clockwise. The others take the vertical form of the font. One
+/// without a form stands upright when it is `transformed_upright`, such as `、`
+/// and `っ`, and is rotated when it is `transformed_rotated`, such as `「` and `ー`.
+pub const VerticalOrientation = tables.VerticalOrientation;
 
 /// The highest code point, U+10FFFF.
 pub const max_code_point: u21 = 0x10FFFF;
@@ -135,6 +141,12 @@ pub fn scriptCode(script_value: Script) [4]u8 {
 /// others that connect.
 pub fn joiningType(cp: u21) JoiningType {
     return @fromBackingInt(tables.joining_type.get(cp));
+}
+
+/// The Vertical_Orientation property. Unassigned and private-use code points in
+/// ranges meant for East Asian text are `.upright`.
+pub fn verticalOrientation(cp: u21) VerticalOrientation {
+    return @fromBackingInt(tables.vertical_orientation.get(cp));
 }
 
 /// The block of `cp`, from the Block property. Code points between blocks are
@@ -431,6 +443,17 @@ test "joining types" {
     try testing.expectEqual(JoiningType.T, joiningType(0x064E));
     try testing.expectEqual(JoiningType.C, joiningType(0x200D));
     try testing.expectEqual(JoiningType.U, joiningType('A'));
+}
+
+test "vertical orientation" {
+    for ([_]struct { VerticalOrientation, []const u21 }{
+        .{ .rotated, &.{ 'A', '0', 0x0628, 0x2026, 0xFF71, 0x10FFFF } },
+        .{ .upright, &.{ 0x6F22, 0x3042, 0xD55C, 0x00A9, 0xFF21, 0xE000, 0x2A6E0 } },
+        .{ .transformed_upright, &.{ 0x3001, 0x3063, 0x30E7, 0xFF01 } },
+        .{ .transformed_rotated, &.{ 0x300C, 0x30FC, 0xFF08, 0x301C } },
+    }) |case| {
+        for (case[1]) |cp| try testing.expectEqual(case[0], verticalOrientation(cp));
+    }
 }
 
 test "blocks" {

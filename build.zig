@@ -24,6 +24,7 @@ const data_files = [_][]const u8{
     "Scripts.txt",
     "SpecialCasing.txt",
     "UnicodeData.txt",
+    "VerticalOrientation.txt",
     "auxiliary/GraphemeBreakProperty.txt",
     "auxiliary/SentenceBreakProperty.txt",
     "auxiliary/WordBreakProperty.txt",
