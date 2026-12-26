@@ -125,14 +125,16 @@ fn generate(arena: Allocator, ucd: Ucd, w: *Writer) !void {
         null,
     );
     const incb = try parseProperty(arena, core, "InCB", null);
-    const pictographic = try parseSet(
-        arena,
-        try ucd.read("emoji/emoji-data.txt"),
-        "Extended_Pictographic",
-    );
+    const emoji = try ucd.read("emoji/emoji-data.txt");
+    const pictographic = try parseSet(arena, emoji, "Extended_Pictographic");
     try writeEnum(w, "GraphemeBreak", "u4", "UAX #29 Grapheme_Cluster_Break.", grapheme.names);
     try writeEnum(w, "InCb", "u2", "Indic_Conjunct_Break.", incb.names);
-    try writeGrapheme(arena, w, grapheme, incb, pictographic);
+    try writeGraphemes(arena, w, .{
+        .class = grapheme,
+        .incb = incb,
+        .pictographic = pictographic,
+        .presentation = try parseSet(arena, emoji, "Emoji_Presentation"),
+    });
 
     try writeEnum(
         w,
@@ -717,24 +719,68 @@ fn writeBlocks(arena: Allocator, w: *Writer, block: Property) !void {
     try writeRows(w, "block_ranges", 2, ranges);
 }
 
-/// The three properties the grapheme rules read together share a byte, laid
-/// out as `GraphemeData` in `src/segment.zig`.
-fn writeGrapheme(
-    arena: Allocator,
-    w: *Writer,
-    grapheme: Property,
+/// Every combination of the properties that the grapheme rules and
+/// `segment.isEmoji` read. Emoji_Presentation counts only for a pictograph:
+/// flags and skin tones are emoji anyway.
+const GraphemeSymbol = struct {
+    name: []const u8,
+    class: []const u8 = "Other",
+    incb: []const u8 = "None",
+    pictographic: bool = false,
+    presentation: bool = false,
+};
+
+const grapheme_symbols = [_]GraphemeSymbol{
+    .{ .name = "other" },
+    .{ .name = "cr", .class = "CR" },
+    .{ .name = "lf", .class = "LF" },
+    .{ .name = "control", .class = "Control" },
+    .{ .name = "ri", .class = "Regional_Indicator" },
+    .{ .name = "prepend", .class = "Prepend" },
+    .{ .name = "spacing", .class = "SpacingMark" },
+    .{ .name = "l", .class = "L" },
+    .{ .name = "v", .class = "V" },
+    .{ .name = "t", .class = "T" },
+    .{ .name = "lv", .class = "LV" },
+    .{ .name = "lvt", .class = "LVT" },
+    .{ .name = "pictograph", .pictographic = true },
+    .{ .name = "emoji", .pictographic = true, .presentation = true },
+    .{ .name = "consonant", .incb = "Consonant" },
+    .{ .name = "linker", .incb = "Linker" },
+    .{ .name = "extend", .class = "Extend" },
+    .{ .name = "extend_linker", .class = "Extend", .incb = "Linker" },
+    .{ .name = "extend_indic", .class = "Extend", .incb = "Extend" },
+    .{ .name = "zwj", .class = "ZWJ", .incb = "Extend" },
+};
+
+const Graphemes = struct {
+    class: Property,
     incb: Property,
     pictographic: []const bool,
-) !void {
-    const values = try arena.alloc(u8, code_points);
-    for (values, grapheme.values, incb.values, pictographic) |*value, class, conjunct, member| {
-        value.* = @intCast(class | conjunct << 4 | @as(u16, @intFromBool(member)) << 6);
+    presentation: []const bool,
+
+    /// A combination that no symbol stands for needs a look at the rules.
+    fn symbol(self: Graphemes, cp: usize) !u8 {
+        const class = self.class.names[self.class.values[cp]];
+        const incb = self.incb.names[self.incb.values[cp]];
+        const pictographic = self.pictographic[cp];
+        const presentation = pictographic and self.presentation[cp];
+        return for (grapheme_symbols, 0..) |candidate, index| {
+            if (std.mem.eql(u8, candidate.class, class) and
+                std.mem.eql(u8, candidate.incb, incb) and
+                candidate.pictographic == pictographic and
+                candidate.presentation == presentation) break @intCast(index);
+        } else error.UnknownCombination;
     }
-    try w.writeAll(
-        \\
-        \\/// The Grapheme_Cluster_Break in bits 0-3, the Indic_Conjunct_Break in bits
-        \\/// 4-5, and Extended_Pictographic in bit 6.
-    );
+};
+
+fn writeGraphemes(arena: Allocator, w: *Writer, data: Graphemes) !void {
+    var names: [grapheme_symbols.len][]const u8 = undefined;
+    for (grapheme_symbols, &names) |entry, *name| name.* = entry.name;
+    try writeEnum(w, "Grapheme", "u8", "What the grapheme rules tell apart.", &names);
+
+    const values = try arena.alloc(u8, code_points);
+    for (values, 0..) |*value, cp| value.* = try data.symbol(cp);
     try writeTable(u8, arena, w, "grapheme", values);
 }
 

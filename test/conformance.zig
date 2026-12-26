@@ -16,11 +16,24 @@ const normalize = text.normalize;
 const segment = text.segment;
 
 test "GraphemeBreakTest.txt" {
-    try expectBreaks(
-        @embedFile("GraphemeBreakTest.txt"),
-        segment.isGraphemeBoundary,
-        segment.graphemes,
-    );
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+
+    var lines: Lines = .init(@embedFile("GraphemeBreakTest.txt"));
+    while (lines.next()) |line| {
+        errdefer std.debug.print("{s}\n", .{line});
+        _ = arena.reset(.retain_capacity);
+        const input, const breaks = try parseBreaks(arena.allocator(), line);
+        for (0..input.len + 1) |index| {
+            const expected = std.mem.findScalar(usize, breaks, index) != null;
+            try testing.expectEqual(expected, segment.isGraphemeBoundary(input, index));
+        }
+        var iterator = segment.graphemes(input);
+        for (breaks[0 .. breaks.len - 1], breaks[1..]) |start, end| {
+            try testing.expectEqualStrings(input[start..end], iterator.next().?);
+        }
+        try testing.expectEqual(null, iterator.next());
+    }
 }
 
 test "WordBreakTest.txt" {

@@ -201,12 +201,20 @@ test "binary properties" {
     const emoji = @embedFile("emoji-data.txt");
     try expectBinary(@embedFile("PropList.txt"), "White_Space", unicode.isWhiteSpace);
     try expectBinary(emoji, "Extended_Pictographic", segment.isExtendedPictographic);
+    try expectBinary(emoji, "Emoji_Presentation", isEmojiAlone);
     try expectBinary(derived, "Cased", unicode.isCased);
     try expectBinary(derived, "Case_Ignorable", unicode.isCaseIgnorable);
     try expectBinary(derived, "ID_Start", unicode.isIdStart);
     try expectBinary(derived, "ID_Continue", unicode.isIdContinue);
     try expectBinary(derived, "XID_Start", unicode.isXidStart);
     try expectBinary(derived, "XID_Continue", unicode.isXidContinue);
+}
+
+/// A cluster of one character is an emoji when that is its default.
+fn isEmojiAlone(cp: u21) bool {
+    var buffer: [4]u8 = undefined;
+    const len = std.unicode.utf8Encode(cp, &buffer) catch return false;
+    return segment.isEmoji(buffer[0..len]);
 }
 
 test "BidiMirroring.txt" {

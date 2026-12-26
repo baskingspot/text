@@ -11,6 +11,7 @@ const testing = std.testing;
 
 const text = @import("text");
 const segment = text.segment;
+const unicode = text.unicode;
 
 const generate = @import("generate.zig");
 
@@ -406,9 +407,60 @@ fn agrees(
     }.check;
 }
 
-const graphemes_agree = agrees(segment.isGraphemeBoundary, segment.graphemes, referenceGrapheme);
 const words_agree = agrees(segment.isWordBoundary, segment.words, referenceWord);
 const sentences_agree = agrees(segment.isSentenceBoundary, segment.sentences, referenceSentence);
+
+/// Compares everything that finds a grapheme boundary with the reference, at
+/// every byte of the text. As in `agrees`, a boundary starts the rest afresh.
+fn graphemesAgree(allocator: Allocator, code_points: []const u21) !bool {
+    var bytes: std.ArrayList(u8) = .empty;
+    // Whether a code point starts at this byte, and whether a cluster does.
+    var starts: std.ArrayList(enum { inside, joined, boundary }) = .empty;
+    for (code_points, 0..) |cp, index| {
+        var buffer: [4]u8 = undefined;
+        const len = try std.unicode.utf8Encode(cp, &buffer);
+        try bytes.appendSlice(allocator, buffer[0..len]);
+        try starts.append(
+            allocator,
+            if (referenceGrapheme(code_points, index)) .boundary else .joined,
+        );
+        try starts.appendNTimes(allocator, .inside, len - 1);
+    }
+    const input = bytes.items;
+    try starts.append(allocator, .boundary);
+
+    if (segment.isGraphemeBoundary(input, input.len + 1)) return false;
+    var previous: usize = 0;
+    for (starts.items, 0..) |kind, index| {
+        const boundary = kind == .boundary;
+        if (input.len > 0 and segment.isGraphemeBoundary(input, index) != boundary) return false;
+        if (kind == .inside) continue;
+
+        const next = for (starts.items[index..], index..) |other, end| {
+            if (end > index and other == .boundary) break end;
+        } else input.len;
+        if (segment.nextGraphemeBoundary(input, index) != next) return false;
+        if (segment.previousGraphemeBoundary(input, index) != previous) return false;
+        const repaired = segment.repairGraphemes(input[0..index], input[index..]);
+        if (repaired != if (boundary) 0 else next - index) return false;
+        if (!boundary) continue;
+
+        if (segment.graphemeEnd(input, index) != next) return false;
+        if (segment.graphemeStart(input, index) != previous) return false;
+        previous = index;
+
+        var iterator = segment.graphemes(input[index..]);
+        var start = index;
+        while (iterator.next()) |cluster| : (start += cluster.len) {
+            if (start == input.len or cluster.ptr != input[start..].ptr) return false;
+            const end = start + cluster.len;
+            if (starts.items[end] != .boundary) return false;
+            for (starts.items[start + 1 .. end]) |other| if (other == .boundary) return false;
+        }
+        if (start != input.len or iterator.next() != null) return false;
+    }
+    return true;
+}
 
 /// The first code point of each combination of the properties the rules read.
 fn representatives(allocator: Allocator, comptime properties: anytype) ![]const u21 {
@@ -416,6 +468,7 @@ fn representatives(allocator: Allocator, comptime properties: anytype) ![]const 
     var found: std.ArrayList(u21) = .empty;
     errdefer found.deinit(allocator);
     for (0..0x110000) |cp| {
+        if (unicode.isSurrogate(@intCast(cp))) continue;
         const key = properties(@intCast(cp));
         if (seen[key]) continue;
         seen[key] = true;
@@ -442,35 +495,78 @@ fn sentenceProperties(cp: u21) usize {
 test "graphemes: every property combination" {
     const alphabet = try representatives(testing.allocator, graphemeProperties);
     defer testing.allocator.free(alphabet);
-    try generate.exhaustive(graphemes_agree, alphabet, 3);
-    try generate.random(graphemes_agree, alphabet, 12, 2000);
+    try generate.exhaustive(graphemesAgree, alphabet, 3);
+    try generate.random(graphemesAgree, alphabet, 12, 2000);
 }
 
 test "graphemes: emoji, flags, Hangul, and conjuncts" {
     // GB11: a pictograph, ZWJ, and an Extend with and without InCB.
-    try generate.exhaustive(graphemes_agree, &.{ 0x1F600, 0x200D, 0x0308, 0x200C, 'a' }, 5);
+    try generate.exhaustive(graphemesAgree, &.{ 0x1F600, 0x200D, 0x0308, 0x200C, 'a' }, 5);
     // GB9c: a consonant, a linker, and an Extend that InCB has and one it
     // does not.
-    try generate.exhaustive(graphemes_agree, &.{ 0x0915, 0x094D, 0x0308, 0x200C }, 6);
+    try generate.exhaustive(graphemesAgree, &.{ 0x0915, 0x094D, 0x0308, 0x200C }, 6);
     // GB12: a run of every length, since a random one is seldom long.
-    try generate.exhaustive(graphemes_agree, &.{0x1F1E6}, 40);
+    try generate.exhaustive(graphemesAgree, &.{0x1F1E6}, 40);
 
     // Pictographs, a skin tone, ZWJ, and what may stand among them.
-    try generate.random(graphemes_agree, &.{
+    try generate.random(graphemesAgree, &.{
         0x1F600, 0x2764, 0x1F600, 0x200D, 0x200D, 0x1F3FB, 0x0308, 'a', 0x0903, 0x0600,
     }, 16, 1000);
     // Regional indicators, and what may interrupt a run of them.
-    try generate.random(graphemes_agree, &.{
+    try generate.random(graphemesAgree, &.{
         0x1F1E6, 0x1F1E7, 0x1F1E8, 0x1F1E9, 0x1F1EA, 0x1F1EB, 0x0308, 0x0600, 'a',
     }, 32, 400);
     // L, V, T, LV, LVT.
-    try generate.random(graphemes_agree, &.{
+    try generate.random(graphemesAgree, &.{
         0x1100, 0x1160, 0x11A8, 0xAC00, 0xAC01, 0x0308, 0x0600,
     }, 16, 500);
     // Consonants, linkers, and each kind of Extend between them.
-    try generate.random(graphemes_agree, &.{
+    try generate.random(graphemesAgree, &.{
         0x0915, 0x0995, 0x094D, 0x094D, 0x09CD, 0x0308, 0x200D, 0x200C, 0x0903, 'a',
     }, 16, 1000);
+}
+
+test "clusters are emoji by selector, by sequence, then by default" {
+    for ([_][]const u8{
+        "😀",
+        "⌚",
+        "❤\u{fe0f}",
+        "©\u{fe0f}",
+        "1\u{fe0f}\u{20e3}",
+        "🇯🇵",
+        "🇯",
+        "✌🏽",
+        "🏽",
+        "❤\u{200d}🔥",
+        "👩‍🚀",
+        "😀\u{fe0f}",
+        "🏴\u{e0067}\u{e007f}",
+    }) |cluster| {
+        errdefer std.debug.print("{s}\n", .{cluster});
+        try testing.expectEqual(cluster.len, segment.graphemeEnd(cluster, 0));
+        try testing.expect(segment.isEmoji(cluster));
+    }
+    for ([_][]const u8{
+        "❤",
+        "❤\u{fe0e}",
+        "😀\u{fe0e}",
+        "©",
+        "™",
+        "1",
+        "1\u{20e3}",
+        "☎",
+        "→",
+        "中",
+        "中\u{fe0f}",
+        "a\u{fe0f}",
+        "e\u{301}",
+        "\u{200d}",
+        "\r\n",
+        "\u{fe0f}",
+    }) |cluster| {
+        errdefer std.debug.print("{s}\n", .{cluster});
+        try testing.expect(!segment.isEmoji(cluster));
+    }
 }
 
 test "words: every property combination" {

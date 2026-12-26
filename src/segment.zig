@@ -1,14 +1,19 @@
 //! Unicode text segmentation from UAX #29.
 //!
-//! `isGraphemeBoundary`, `isWordBoundary`, and `isSentenceBoundary` answer
-//! whether a boundary falls before `input[index]`. The iterators
-//! `graphemes`, `words`, and `sentences` walk the same boundaries and return
-//! slices of the input. Use an iterator to visit every boundary: a predicate
-//! can have to look back over a long run, such as a row of flags.
+//! Graphemes take valid UTF-8. `graphemes` iterates them and returns slices of
+//! the input, `isGraphemeBoundary` answers for one byte offset, and
+//! `nextGraphemeBoundary` and `previousGraphemeBoundary` move a cursor.
 //!
-//! Each kind has a context: what its rules need to know about the text before
-//! a position. `joins` holds the rules, once, for the predicate and the
-//! iterator.
+//! Words and sentences take code points. `isWordBoundary` and
+//! `isSentenceBoundary` answer whether a boundary falls before `input[index]`,
+//! and `words` and `sentences` iterate the same boundaries.
+//!
+//! Use an iterator to visit every boundary: a predicate can have to look back
+//! over a long run, such as a row of flags.
+//!
+//! Words and sentences each have a context: what their rules need to know about
+//! the text before a position. `joins` holds the rules, once, for the predicate
+//! and the iterator.
 //!
 //! The properties come from `auxiliary/GraphemeBreakProperty.txt`,
 //! `auxiliary/WordBreakProperty.txt`, `auxiliary/SentenceBreakProperty.txt`,
@@ -17,21 +22,27 @@
 
 const std = @import("std");
 
+const grapheme = @import("grapheme.zig");
 const tables = @import("tables.zig");
 
-/// The Grapheme_Cluster_Break property.
-pub const GraphemeBreak = tables.GraphemeBreak;
-/// The Indic_Conjunct_Break property.
-pub const InCb = tables.InCb;
+pub const GraphemeBreak = grapheme.GraphemeBreak;
+pub const graphemeBreak = grapheme.graphemeBreak;
+pub const graphemeEnd = grapheme.graphemeEnd;
+pub const Graphemes = grapheme.Graphemes;
+pub const graphemes = grapheme.graphemes;
+pub const graphemeStart = grapheme.graphemeStart;
+pub const InCb = grapheme.InCb;
+pub const indicConjunctBreak = grapheme.indicConjunctBreak;
+pub const isEmoji = grapheme.isEmoji;
+pub const isExtendedPictographic = grapheme.isExtendedPictographic;
+pub const isGraphemeBoundary = grapheme.isGraphemeBoundary;
+pub const nextGraphemeBoundary = grapheme.nextGraphemeBoundary;
+pub const previousGraphemeBoundary = grapheme.previousGraphemeBoundary;
+pub const repairGraphemes = grapheme.repairGraphemes;
 /// The Sentence_Break property.
 pub const SentenceBreak = tables.SentenceBreak;
 /// The Word_Break property.
 pub const WordBreak = tables.WordBreak;
-
-/// The Grapheme_Cluster_Break property of `cp`.
-pub fn graphemeBreak(cp: u21) GraphemeBreak {
-    return graphemeData(cp).class;
-}
 
 /// The Word_Break property of `cp`.
 pub fn wordBreak(cp: u21) WordBreak {
@@ -41,34 +52,6 @@ pub fn wordBreak(cp: u21) WordBreak {
 /// The Sentence_Break property of `cp`.
 pub fn sentenceBreak(cp: u21) SentenceBreak {
     return @fromBackingInt(tables.sentence.get(cp));
-}
-
-/// The Indic_Conjunct_Break property of `cp`.
-pub fn indicConjunctBreak(cp: u21) InCb {
-    return graphemeData(cp).incb;
-}
-
-/// True when `cp` has the Extended_Pictographic property.
-pub fn isExtendedPictographic(cp: u21) bool {
-    return graphemeData(cp).pictographic;
-}
-
-/// The three properties the grapheme rules need, from one table lookup.
-const GraphemeData = packed struct(u8) {
-    class: GraphemeBreak,
-    incb: InCb,
-    pictographic: bool,
-    _: u1,
-};
-
-fn graphemeData(cp: u21) GraphemeData {
-    return @bitCast(tables.grapheme.get(cp));
-}
-
-/// True when there is a grapheme cluster boundary before `input[index]`. The
-/// start and the end of the text are boundaries, unless it is empty.
-pub fn isGraphemeBoundary(input: []const u21, index: usize) bool {
-    return isBoundary(GraphemeContext, input, index);
 }
 
 /// True when there is a word boundary before `input[index]`. The start and the
@@ -83,16 +66,10 @@ pub fn isSentenceBoundary(input: []const u21, index: usize) bool {
     return isBoundary(SentenceContext, input, index);
 }
 
-/// Iterates grapheme clusters.
-pub const Graphemes = Segments(GraphemeContext);
 /// Iterates words, as UAX #29 defines them, not whitespace-separated words.
 pub const Words = Segments(WordContext);
 /// Iterates sentences.
 pub const Sentences = Segments(SentenceContext);
-
-pub fn graphemes(input: []const u21) Graphemes {
-    return .init(input);
-}
 
 pub fn words(input: []const u21) Words {
     return .init(input);
@@ -145,99 +122,6 @@ fn Segments(comptime Context: type) type {
         }
     };
 }
-
-const GraphemeContext = struct {
-    previous: GraphemeBreak,
-    /// GB9c: the text ends with `Linker Extend*`.
-    conjunct: bool,
-    /// GB11: the text ends with `Extended_Pictographic Extend*`, and then with
-    /// one ZWJ.
-    emoji: enum { none, pictograph, joiner },
-    /// GB12, GB13: the text ends with an odd number of regional indicators.
-    odd_indicators: bool,
-
-    const property = graphemeData;
-
-    const start: GraphemeContext = .{
-        .previous = .Other,
-        .conjunct = false,
-        .emoji = .none,
-        .odd_indicators = false,
-    };
-
-    /// Most rules read only `previous`.
-    fn settles(data: GraphemeData, next: GraphemeData) bool {
-        if (next.incb != .Consonant and !next.pictographic and
-            next.class != .Regional_Indicator) return true;
-        return switch (data.class) {
-            .Extend, .ZWJ, .Regional_Indicator => false,
-            else => true,
-        };
-    }
-
-    fn advance(self: *GraphemeContext, data: GraphemeData) void {
-        self.* = .{
-            .previous = data.class,
-            .conjunct = data.incb == .Linker or (data.incb == .Extend and self.conjunct),
-            .emoji = if (data.pictographic)
-                .pictograph
-            else if (self.emoji != .pictograph)
-                .none
-            else switch (data.class) {
-                .Extend => .pictograph,
-                .ZWJ => .joiner,
-                else => .none,
-            },
-            .odd_indicators = data.class == .Regional_Indicator and !self.odd_indicators,
-        };
-    }
-
-    const plain: GraphemeData = .{
-        .class = .Other,
-        .incb = .None,
-        .pictographic = false,
-        ._ = 0,
-    };
-
-    fn joins(self: GraphemeContext, data: GraphemeData, _: []const u21) bool {
-        // Most characters join nothing before them but a Prepend (GB9b).
-        if (data == plain) return self.previous == .Prepend;
-
-        const next = data.class;
-        switch (self.previous) {
-            // GB3, GB4
-            .CR => return next == .LF,
-            .LF, .Control => return false,
-            else => {},
-        }
-        switch (next) {
-            // GB5
-            .CR, .LF, .Control => return false,
-            // GB9, GB9a
-            .Extend, .ZWJ, .SpacingMark => return true,
-            else => {},
-        }
-        const same_syllable = switch (self.previous) {
-            // GB6
-            .L => next == .L or next == .V or next == .LV or next == .LVT,
-            // GB7
-            .LV, .V => next == .V or next == .T,
-            // GB8
-            .LVT, .T => next == .T,
-            // GB9b
-            .Prepend => true,
-            else => false,
-        };
-        return same_syllable or
-            // GB9c
-            (self.conjunct and data.incb == .Consonant) or
-            // GB11
-            (self.emoji == .joiner and data.pictographic) or
-            // GB12, GB13
-            (self.odd_indicators and next == .Regional_Indicator);
-        // GB999: otherwise, break.
-    }
-};
 
 /// WB4 ignores Extend, Format, and ZWJ after another character, so the rules
 /// after it see only the significant characters.
@@ -447,36 +331,8 @@ fn isSentenceIgnorable(value: SentenceBreak) bool {
 
 const testing = std.testing;
 
-test "grapheme clusters" {
-    var iterator = graphemes(&.{ 'a', 0x0301, 'b' });
-    try testing.expectEqualSlices(u21, &.{ 'a', 0x0301 }, iterator.next().?);
-    try testing.expectEqualSlices(u21, &.{'b'}, iterator.next().?);
-    try testing.expectEqual(@as(?[]const u21, null), iterator.next());
-}
-
-test "emoji ZWJ sequence stays together" {
-    const input = [_]u21{ 0x1F469, 0x200D, 0x1F4BB };
-    try testing.expect(!isGraphemeBoundary(&input, 1));
-    try testing.expect(!isGraphemeBoundary(&input, 2));
-    var iterator = graphemes(&input);
-    try testing.expectEqualSlices(u21, &input, iterator.next().?);
-}
-
-test "regional indicators pair" {
-    const input = [_]u21{ 0x1F1FA, 0x1F1F8 };
-    try testing.expect(!isGraphemeBoundary(&input, 1));
-}
-
-test "the iterator and the predicate agree on emoji with two joiners" {
-    const input = [_]u21{ 0x1F600, 0x200D, 0x200D, 0x1F600 };
-    try testing.expect(isGraphemeBoundary(&input, 3));
-    var iterator = graphemes(&input);
-    try testing.expectEqualSlices(u21, input[0..3], iterator.next().?);
-    try testing.expectEqualSlices(u21, input[3..], iterator.next().?);
-}
-
 test "empty text has no boundaries" {
-    try testing.expect(!isGraphemeBoundary(&.{}, 0));
+    try testing.expect(!isGraphemeBoundary("", 0));
     try testing.expect(!isWordBoundary(&.{}, 0));
     try testing.expect(!isSentenceBoundary(&.{}, 0));
     try testing.expect(isWordBoundary(&.{'a'}, 0));

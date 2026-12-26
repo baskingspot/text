@@ -25,7 +25,7 @@ pub fn benchmarkMain(b: *testingx.B) !void {
         unicode.category, unicode.script, unicode.block, unicode.toUpper,
     }));
 
-    try b.add("Segment/Graphemes", segments(segment.graphemes, mixed));
+    try b.add("Segment/Graphemes", graphemes(mixed));
     try b.add("Segment/Words", segments(segment.words, mixed));
     try b.add("Segment/Sentences", segments(segment.sentences, mixed));
     try b.add("LineBreak/Rules", lineBreaks(.{ .words = false }, mixed));
@@ -38,7 +38,7 @@ pub fn benchmarkMain(b: *testingx.B) !void {
     try b.add("Case/Fold", mapping(unicode.fold, case_text));
     try b.add("Bidi/Resolve", resolve(bidi_text));
 
-    try b.add("ASCII/Graphemes", segments(segment.graphemes, ascii));
+    try b.add("ASCII/Graphemes", graphemes(ascii));
     try b.add("ASCII/Words", segments(segment.words, ascii));
     try b.add("ASCII/Sentences", segments(segment.sentences, ascii));
     try b.add("ASCII/LineBreak", lineBreaks(.{ .words = false }, ascii));
@@ -143,6 +143,21 @@ fn segments(comptime iterate: anytype, comptime utf8: []const u8) testingx.Funct
             while (try b.loop()) {
                 var iterator = iterate(code_points);
                 while (iterator.next()) |part| sink +%= part.len;
+            }
+        }
+    }.run;
+}
+
+/// Iterate over the grapheme clusters of `utf8`.
+fn graphemes(comptime utf8: []const u8) testingx.Function {
+    return struct {
+        fn run(b: *testingx.B) !void {
+            b.setBytes(utf8.len);
+            var sink: usize = 0;
+            defer b.keepAlive(sink);
+            while (try b.loop()) {
+                var iterator = segment.graphemes(utf8);
+                while (iterator.next()) |cluster| sink +%= cluster.len;
             }
         }
     }.run;

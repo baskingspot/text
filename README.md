@@ -27,7 +27,8 @@ on.
 - `unicode.isWhiteSpace` is the White_Space property. `unicode.script` and `unicode.block` answer the Script and Block properties.
 - `unicode.toUpper`, `toLower`, and `toTitle` are the simple one-to-one case mappings. The `Full` forms expand to up to three code points, `unicode.upper` and `unicode.lower` map a string, and `unicode.fold` is full case folding. `lower` applies the Final_Sigma rule.
 - `normalize.normalize` implements NFC, NFD, NFKC, and NFKD from UAX #15, and `normalize.isNormalized` checks a string.
-- `segment.graphemes`, `segment.words`, and `segment.sentences` implement the UAX #29 boundaries. The `is…Boundary` predicates answer one position.
+- `segment.graphemes`, `segment.words`, and `segment.sentences` implement the UAX #29 boundaries, and the `is…Boundary` predicates answer one position. Graphemes take valid UTF-8 and byte offsets. Words and sentences take code points.
+- `segment.nextGraphemeBoundary` and `previousGraphemeBoundary` move a cursor, `segment.repairGraphemes` finds how far an edit changes the clusters after it, and `segment.isEmoji` tells whether to show a cluster as an emoji.
 - `linebreak.Iterator` implements UAX #14 over UTF-8. `Iterator(.{ .words = true })` also breaks between the words of Thai, Lao, Khmer, and Burmese, which have no spaces between them. It adds 64 KiB of weights to your program; `.words = false` does not.
 - `linebreak.words` answers whether a word of those languages starts at one place, for moving a cursor or selecting a word.
 - `bidi.resolve` implements UAX #9 for one paragraph: explicit levels and isolates, weak and neutral types, bracket pairs, implicit levels, and reordering. `bidi.mirror` exposes the glyph mapping that rule L4 needs.

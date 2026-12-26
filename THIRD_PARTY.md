@@ -47,7 +47,8 @@ The generated table holds:
 - Full composition exclusions from `DerivedNormalizationProps.txt`, and the
   decomposition sequences from `UnicodeData.txt`.
 - `Grapheme_Cluster_Break`, `Word_Break`, and `Sentence_Break` from the
-  `auxiliary` files, `Extended_Pictographic` from `emoji/emoji-data.txt`, and
+  `auxiliary` files, `Extended_Pictographic` and
+  `Emoji_Presentation` from `emoji/emoji-data.txt`, and
   the paired brackets and mirrored glyphs from `BidiBrackets.txt` and
   `BidiMirroring.txt`.
 - `Line_Break` after rule LB1, from `LineBreak.txt`, with the general categories,
