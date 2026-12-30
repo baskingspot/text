@@ -95,6 +95,10 @@ pub fn build(b: *std.Build) void {
     }
     test_step.dependOn(&b.addRunArtifact(api_tests).step);
 
+    // The guide's examples in docs/examples/root.zig run with the suite.
+    const example_tests = addTests(b, "docs/examples/root.zig", mod, runner);
+    test_step.dependOn(&b.addRunArtifact(example_tests).step);
+
     const train = b.addRunArtifact(b.addExecutable(.{
         .name = "train",
         .root_module = b.createModule(.{
