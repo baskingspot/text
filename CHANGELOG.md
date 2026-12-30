@@ -5,6 +5,8 @@ All notable changes to text are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-30
+
 ### Added
 
 - `just bench` runs the testingx benchmark suite in `src/bench.zig`, and `just bench-smoke` runs every row once.
