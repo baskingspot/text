@@ -21,8 +21,10 @@ test "GraphemeBreakTest.txt" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
 
+    var count: usize = 0;
     var lines: Lines = .init(@embedFile("GraphemeBreakTest.txt"));
     while (lines.next()) |line| {
+        count += 1;
         errdefer std.debug.print("{s}\n", .{line});
         _ = arena.reset(.retain_capacity);
         const input, const breaks = try parseBreaks(arena.allocator(), line);
@@ -36,6 +38,7 @@ test "GraphemeBreakTest.txt" {
         }
         try testing.expectEqual(null, iterator.next());
     }
+    try testing.expect(count > 500);
 }
 
 test "WordBreakTest.txt" {
@@ -66,8 +69,10 @@ fn expectBreaks(
     var boundaries: std.ArrayList(bool) = .empty;
     defer boundaries.deinit(testing.allocator);
 
+    var count: usize = 0;
     var lines: Lines = .init(data);
     while (lines.next()) |line| {
+        count += 1;
         errdefer std.debug.print("{s}\n", .{line});
         input.clearRetainingCapacity();
         boundaries.clearRetainingCapacity();
@@ -97,14 +102,17 @@ fn expectBreaks(
         }
         try testing.expectEqual(input.items.len, start);
     }
+    try testing.expect(count > 500);
 }
 
 test "LineBreakTest.txt" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
 
+    var count: usize = 0;
     var lines: Lines = .init(@embedFile("LineBreakTest.txt"));
     while (lines.next()) |line| {
+        count += 1;
         errdefer std.debug.print("{s}\n", .{line});
         _ = arena.reset(.retain_capacity);
         const input, const ends = try parseBreaks(arena.allocator(), line);
@@ -114,6 +122,7 @@ test "LineBreakTest.txt" {
             try testing.expectEqual(null, it.next());
         }
     }
+    try testing.expect(count > 500);
 }
 
 /// The UTF-8 text of a line, and the offset of each `÷` in it.
@@ -138,8 +147,10 @@ test "NormalizationTest.txt" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
 
+    var count: usize = 0;
     var lines: Lines = .init(@embedFile("NormalizationTest.txt"));
     while (lines.next()) |line| {
+        count += 1;
         if (line[0] == '@') continue;
         errdefer std.debug.print("{s}\n", .{line});
         _ = arena.reset(.retain_capacity);
@@ -168,6 +179,7 @@ test "NormalizationTest.txt" {
             try expectNormalized(allocator, .nfkd, source, columns[4]);
         }
     }
+    try testing.expect(count > 500);
 }
 
 fn expectNormalized(
@@ -188,8 +200,10 @@ test "BidiTest.txt" {
     // `@Levels:` and `@Reorder:` hold for the data lines that follow them.
     var levels: []const u8 = "";
     var order: []const u8 = "";
+    var count: usize = 0;
     var lines: Lines = .init(@embedFile("BidiTest.txt"));
     while (lines.next()) |line| {
+        count += 1;
         if (std.mem.cutPrefix(u8, line, "@Levels:")) |rest| {
             levels = rest;
             continue;
@@ -218,14 +232,17 @@ test "BidiTest.txt" {
             try expectResolved(allocator, levels, order, resolved);
         }
     }
+    try testing.expect(count > 500);
 }
 
 test "BidiCharacterTest.txt" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
 
+    var count: usize = 0;
     var lines: Lines = .init(@embedFile("BidiCharacterTest.txt"));
     while (lines.next()) |line| {
+        count += 1;
         errdefer std.debug.print("{s}\n", .{line});
         _ = arena.reset(.retain_capacity);
         const allocator = arena.allocator();
@@ -240,6 +257,7 @@ test "BidiCharacterTest.txt" {
         try testing.expectEqual(paragraph_level, resolved.paragraph_level);
         try expectResolved(allocator, fields.next().?, fields.next().?, resolved);
     }
+    try testing.expect(count > 500);
 }
 
 /// `levels` has an `x` for each character rule X9 removes.

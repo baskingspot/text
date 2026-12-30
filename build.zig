@@ -12,11 +12,13 @@ const test_files = [_][]const u8{
 
 /// What `test/ucd.zig` compares the package with.
 const data_files = [_][]const u8{
+    "BidiBrackets.txt",
     "BidiMirroring.txt",
     "Blocks.txt",
     "CaseFolding.txt",
     "CompositionExclusions.txt",
     "DerivedCoreProperties.txt",
+    "EastAsianWidth.txt",
     "LineBreak.txt",
     "NormalizationTest.txt",
     "PropList.txt",

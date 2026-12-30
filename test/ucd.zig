@@ -218,6 +218,93 @@ test "LineBreak.txt" {
     }
 }
 
+test "EastAsianWidth.txt" {
+    // LB19a: between two East Asian characters, a line may break after a closing
+    // quotation mark. After any other character it may not.
+    const Width = enum { A, F, H, N, Na, W };
+    const data = @embedFile("EastAsianWidth.txt");
+    const widths = try enumerated(Width, testing.allocator, data, null);
+    defer testing.allocator.free(widths);
+    for (widths, 0..) |width, index| {
+        const cp: u21 = @intCast(index);
+        errdefer std.debug.print("U+{X:0>4}\n", .{cp});
+        switch (linebreak.class(cp)) {
+            // A line ends after these, or LB10 takes them for a letter.
+            .BK, .CR, .LF, .NL, .SP, .ZW, .CM, .ZWJ => continue,
+            else => {},
+        }
+        var buffer: [10]u8 = undefined;
+        const len: usize = std.unicode.utf8Encode(cp, &buffer) catch continue;
+        const rest = "”中";
+        @memcpy(buffer[len..][0..rest.len], rest);
+        var it: linebreak.Iterator(.{ .words = false }) = .init(buffer[0 .. len + rest.len]);
+        const wide = width == .F or width == .W or width == .H;
+        try testing.expectEqual(if (wide) len + 3 else len + 6, it.next());
+    }
+}
+
+test "a skin tone stays with a pictograph that no character has yet" {
+    // LB30b. No other rule joins these classes to a skin tone.
+    const reserved = try filled(bool, testing.allocator, false);
+    defer testing.allocator.free(reserved);
+    var lines: Records = .init(@embedFile("emoji-data.txt"), .data);
+    while (try lines.next()) |line| {
+        var record = line;
+        if (!std.mem.eql(u8, record.field(), "Extended_Pictographic")) continue;
+        for (record.first..@as(usize, record.last) + 1) |cp| {
+            reserved[cp] = unicode.isUnassigned(@intCast(cp));
+        }
+    }
+    for (reserved, 0..) |is_reserved, index| {
+        const cp: u21 = @intCast(index);
+        errdefer std.debug.print("U+{X:0>4}\n", .{cp});
+        const class = linebreak.class(cp);
+        if (class != .AL and class != .ID and class != .EB) continue;
+        var buffer: [8]u8 = undefined;
+        const len: usize = std.unicode.utf8Encode(cp, &buffer) catch continue;
+        const tone = "\u{1f3fb}";
+        @memcpy(buffer[len..][0..tone.len], tone);
+        var it: linebreak.Iterator(.{ .words = false }) = .init(buffer[0 .. len + tone.len]);
+        const joined = is_reserved or class == .EB;
+        try testing.expectEqual(if (joined) len + 4 else len, it.next());
+    }
+}
+
+test "BidiBrackets.txt" {
+    const Bracket = struct { cp: u21, partner: u21, opens: bool };
+    var brackets: std.ArrayList(Bracket) = .empty;
+    defer brackets.deinit(testing.allocator);
+    var lines: Records = .init(@embedFile("BidiBrackets.txt"), .data);
+    while (try lines.next()) |line| {
+        var record = line;
+        const partner = try parseCodePoint(record.field());
+        const opens = std.mem.eql(u8, record.field(), "o");
+        const bracket: Bracket = .{ .cp = record.first, .partner = partner, .opens = opens };
+        try brackets.append(testing.allocator, bracket);
+    }
+    try testing.expect(brackets.items.len > 100);
+    for (brackets.items) |open| {
+        if (!open.opens) continue;
+        for (brackets.items) |close| {
+            if (close.opens) continue;
+            errdefer std.debug.print("U+{X:0>4} U+{X:0>4}\n", .{ open.cp, close.cp });
+            // As a pair, both brackets take the R before them (N0). Alone, the
+            // closing one is between R and L, and takes the paragraph's L (N2).
+            const input = [_]u21{ 0x05D0, open.cp, 0x05D0, close.cp, 'a' };
+            var scratch: [input.len]bidi.Scratch = undefined;
+            var levels: [input.len]u8 = undefined;
+            _ = bidi.resolve(&input, .ltr, &scratch, &levels);
+            const pairs = canonicalBracket(open.partner) == canonicalBracket(close.cp);
+            try testing.expectEqual(@as(u8, @intFromBool(pairs)), levels[3]);
+        }
+    }
+}
+
+/// BD16 treats U+232A and U+3009 as equivalent.
+fn canonicalBracket(cp: u21) u21 {
+    return if (cp == 0x232A) 0x3009 else cp;
+}
+
 test "binary properties" {
     const derived = @embedFile("DerivedCoreProperties.txt");
     const emoji = @embedFile("emoji-data.txt");
