@@ -11,11 +11,16 @@
   outputs =
     inputs@{ flake-parts, ... }:
     flake-parts.lib.mkFlake { inherit inputs; } {
-      # imports and inputsFrom below mirror each other, including the
-      # toolchain version: pick that once, in the import.
+      # imports and inputsFrom below mirror each other. The toolchain is picked
+      # once, from build.zig.zon: the floor names the release line, and the
+      # newest patch in it is the compiler. A template is copied before `zig
+      # init` writes the manifest, so `fallback` is the line to start from.
       imports = with inputs.baskingspot.flakeModules; [
         base
-        zig."0.17"
+        (zig.fromBuildZon {
+          file = ./build.zig.zon;
+          fallback = "0.17";
+        })
       ];
 
       perSystem =
@@ -29,7 +34,7 @@
           devShells.default = pkgs.mkShell {
             inputsFrom = [
               config.devShells.base
-              config.devShells."zig-0-17"
+              config.devShells.zig
             ];
 
             # Project-specific tools.
