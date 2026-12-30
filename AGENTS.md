@@ -9,7 +9,7 @@ categories, scripts, blocks, UAX #31 identifiers, white space, and case
 mapping. `text.normalize` is UAX #15, `text.segment` is UAX #29,
 `text.linebreak` is UAX #14, and `text.bidi` is UAX #9. All of it is generated
 from the Unicode Character Database, except the weights in
-`src/linebreak/words.bin`, which `THIRD_PARTY.md` describes. It is incubating: unstable, with no promises about its API.
+`src/linebreak/words.bin`, which `THIRD_PARTY.md` describes.
 
 The repo owns Unicode data and the algorithms built on it. It does not own
 codecs (`baskingspot/utf` does those), HTTP or HTML parsing, or CLDR locale
@@ -23,8 +23,14 @@ the base tools, and nothing comes from the system PATH. The shell is already
 in it, so run commands directly. For another directory's dev shell, use
 `direnv exec <dir> <command>`. The justfile is the command interface: `just test`,
 `just lint`, `just conformance`, `just test-zig`, `just bench`, `just bench-smoke`,
-`just doc`, `just guide`, `just ci`, and `just regen`.
+`just doc`, `just guide`, `just doc-deploy`, `just ci`, and `just regen`.
 Run `just fmt` before you commit.
+
+The guide is `docs/content/_index.md`, and `docs/content/api.md` renders the
+API data generated from `src/root.zig` by docgen. `docs/examples/root.zig` runs
+with `just test`; `just doc` builds the site into `zig-out/site/text/`,
+`just guide` serves it with live reload, and `just doc-deploy` deploys the
+Worker.
 
 Tests run under testingx, the org's test runner, a lazy dependency. Every
 `addTest` carries `.test_runner = .{ .path = dep.path("src/runner.zig"), .mode = .simple }`.
@@ -36,10 +42,11 @@ the tests with zig too, so a bs bug cannot hide one of ours. When the two
 disagree, reduce the case and report it to `baskingspot/bs`.
 
 `test/conformance.zig` runs the UCD's test files. `just test` embeds the
-excerpts in `test/data`, and `just conformance` embeds the complete files.
-Neither skips a test nor reads a file at runtime. `just conformance` also runs
-`test/ucd.zig`, which compares every property of every code point with the raw
-UCD, parsed independently of the generator.
+excerpts in `test/data` and runs the guide examples in `docs/examples/root.zig`;
+`just conformance` embeds the complete files. Neither skips a test nor reads a
+file at runtime. `just conformance` also runs `test/ucd.zig`, which compares
+every property of every code point with the raw UCD, parsed independently of
+the generator.
 
 Benchmarks live in `src/bench.zig` and the contextual `src/*_bench.zig` files,
 registered with testingx's `addMod` and built with `addBench`. `just bench`
@@ -77,11 +84,13 @@ files. The release, 18.0.0, is pinned by the URL and archive hash of the
 
 - Commit messages are one line, `area: summary`, and every commit is signed. Do not rewrite pushed history.
 - Gate commands on their exit codes, and claim only what you ran.
-- Format with `ziglint fmt` and lint with `ziglint`. `just fmt` and `just lint`
-  run both. `src/tables.zig` is exempt from ziglint because it is generated;
-  `ziglint fmt` still checks it.
-- This repo's GitHub settings come from `baskingspot/.github`, with `just settings`. Do not change them by hand.
-- To graduate the project, follow the `baskingspot-new-repo` skill: logos, a real README, a docs site, and the audit passing.
+- Format with `ziglint fmt` and lint with `ziglint`; `just fmt` formats Zig,
+  Nix, Markdown, and the justfile, and `just lint` checks those plus
+  baskingspot-lint, actionlint, zizmor, and `just --fmt`. `src/tables.zig` is
+  exempt from ziglint because it is generated; `ziglint fmt` still checks it.
+- This repo's GitHub settings come from `baskingspot/.github`: run
+  `just settings --repo text` in a checkout of that repo. Do not change them by
+  hand.
 
 ## Changelog
 
@@ -94,6 +103,12 @@ change how someone uses the package.
 Write from the user's side: what changed, and what they must do about it. Name
 the symbol, flag, or error. One line, under Added, Changed, Fixed, or Removed.
 
-To release, dispatch the repo's `release.yml` with the version. The workflow
-moves the Unreleased section into a dated heading, sets `.version` in
-`build.zig.zon`, commits, tags, and opens the GitHub release. Do not tag by hand.
+To release, run `baskingspot/.github`'s `scripts/release-prep.py VERSION` in
+this repo, review the diff, commit it signed, and push. Then wait for CI and
+dispatch `release.yml` with the same version:
+`gh workflow run release.yml -f version=X.Y.Z`. The prep moves the Unreleased
+section into a dated heading, sets `.version` in `build.zig.zon`, and points the
+install command at the tag. The workflow changes no files and makes no commit:
+it refuses an existing tag, a missing `## [X.Y.Z]` section, a manifest that
+names another version, or a commit without a green CI run, then tags the pushed
+commit and opens the release with the section as the body. Do not tag by hand.
