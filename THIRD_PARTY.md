@@ -6,7 +6,7 @@ the source files, their license, and the release they came from.
 
 ## Unicode Character Database
 
-- Release: 18.0.0, published 2026-08-07
+- Release: 18.0.0
 - Upstream: <https://www.unicode.org/Public/18.0.0/ucd/>
 - License: Unicode License V3, reproduced in [`LICENSE-UNICODE`](LICENSE-UNICODE)
 
@@ -24,6 +24,7 @@ Files read by the generator:
 - `BidiMirroring.txt`
 - `extracted/DerivedBidiClass.txt`
 - `extracted/DerivedBinaryProperties.txt`
+- `extracted/DerivedJoiningType.txt`
 - `auxiliary/GraphemeBreakProperty.txt`
 - `auxiliary/WordBreakProperty.txt`
 - `auxiliary/SentenceBreakProperty.txt`
@@ -43,6 +44,8 @@ The generated table holds:
 - `White_Space` and `Bidi_Mirrored`, from `PropList.txt` and
   `extracted/DerivedBinaryProperties.txt`.
 - `Script`, from `Scripts.txt`, and `Block`, from `Blocks.txt`.
+- The ISO 15924 code of each script, from `PropertyValueAliases.txt`.
+- `Joining_Type`, from `extracted/DerivedJoiningType.txt`.
 - The full case mappings, from `SpecialCasing.txt`, and the case folds, from
   `CaseFolding.txt`.
 - Full composition exclusions from `DerivedNormalizationProps.txt`, and the
@@ -58,8 +61,9 @@ The generated table holds:
 - `Bidi_Class` from `extracted/DerivedBidiClass.txt`, including the `@missing`
   defaults for unassigned code points.
 
-`test/data` holds the break test files and excerpts of `NormalizationTest.txt`,
-`BidiTest.txt`, and `BidiCharacterTest.txt`, under the same license. The package
+`test/data` holds the grapheme, word, and sentence break tests, and excerpts of
+`LineBreakTest.txt`, `NormalizationTest.txt`, `BidiTest.txt`, and
+`BidiCharacterTest.txt`, under the same license. The package
 does not include them. No other UCD text is vendored. `just regen` fetches the release pinned
 by the `ucd` dependency in `build.zig.zon`, verifies the archive hash, and runs
 the generators. A consumer of the package fetches neither the data nor the

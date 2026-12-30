@@ -6,7 +6,6 @@ const testing = std.testing;
 const text = @import("text");
 
 const rules: text.linebreak.Options = .{ .words = false };
-const with_words: text.linebreak.Options = .{ .words = true };
 
 test "character data" {
     const unicode = text.unicode;
@@ -117,22 +116,28 @@ test "line breaking" {
     try testing.expectEqual(@as(?usize, input.len), iterator.next());
     try testing.expectEqual(@as(?usize, null), iterator.next());
 
+    // The words come from the weights in the package.
     const thai = "ภาษาไทยไม่มีช่องว่างคำ";
-    var pieces: usize = 0;
-    var words: linebreak.Iterator(with_words) = .init(thai);
-    while (words.next()) |end| {
-        try testing.expect(end > 0);
-        pieces += 1;
+    var words: linebreak.Iterator(.{ .words = true }) = .init(thai);
+    var start: usize = 0;
+    for ([_][]const u8{ "ภาษา", "ไทย", "ไม่มี", "ช่อง", "ว่าง", "คำ" }) |word| {
+        const end = words.next() orelse return error.TooFewWords;
+        try testing.expectEqualStrings(word, thai[start..end]);
+        start = end;
     }
-    try testing.expect(pieces > 1);
+    try testing.expectEqual(@as(?usize, null), words.next());
 
+    // Without them, the text is one piece.
+    var plain: linebreak.Iterator(.{ .words = false }) = .init(thai);
+    try testing.expectEqual(@as(?usize, thai.len), plain.next());
+
+    // One place at a time. The first word has no letter before it.
     var starts: usize = 0;
-    for (1..thai.len) |index| {
-        if (linebreak.words.at(thai, index)) |place| {
-            if (place.startsWord()) starts += 1;
-        }
+    for (0..thai.len) |index| {
+        const place = linebreak.words.Place.at(thai, index) orelse continue;
+        starts += @intFromBool(place.startsWord());
     }
-    try testing.expect(starts > 0);
+    try testing.expectEqual(@as(usize, 5), starts);
 }
 
 test "bidirectional text" {
