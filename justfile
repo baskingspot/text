@@ -1,6 +1,8 @@
 # text: Unicode character data in Zig, generated from the Unicode Character Database. `just --list` shows the recipes.
 # AGENTS.md holds the working conventions.
 
+markdown := "README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md docs/content docs/config.toml .github .oxfmtrc.jsonc"
+
 [private]
 default:
     @just --list
@@ -35,14 +37,14 @@ bench-smoke:
 regen:
     bs build regen -Ducd
 
-[doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, ziglint fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
+[doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, baskingspot-lint, ziglint fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
 [group("lint")]
 lint:
     ziglint
-    baskingspot-lint src
-    ziglint fmt --check src test tools build.zig build.zig.zon
+    baskingspot-lint src docs/examples
+    ziglint fmt --check src test tools docs/examples build.zig build.zig.zon
     nix fmt -- --ci
-    oxfmt --check README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md .github .oxfmtrc.jsonc
+    oxfmt --check {{ markdown }}
     actionlint
     zizmor .
     just --fmt --check
@@ -50,11 +52,32 @@ lint:
 [doc("Format everything lint checks")]
 [group("lint")]
 fmt:
-    ziglint fmt src test tools build.zig build.zig.zon
+    ziglint fmt src test tools docs/examples build.zig build.zig.zon
     nix fmt
-    oxfmt README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md .github .oxfmtrc.jsonc
+    oxfmt {{ markdown }}
     just --fmt
 
-[doc("Everything CI runs: the tests, benchmark smoke, lint, and conformance, then the tests again with zig")]
+[doc("Everything CI runs: the tests, benchmark smoke, lint, conformance, the tests again with zig, and the site build")]
 [group("ci")]
-ci: test bench-smoke lint conformance test-zig
+ci: test bench-smoke lint conformance test-zig doc
+
+[doc("Build the site into zig-out/site/text/: the guide (Zola, from docs/) and the API reference (docgen JSON, rendered by the theme's api.html) under api/. The router in baskingspot/site serves /text/... from it")]
+[group("docs")]
+doc: api
+    baskingspot-docs build text
+
+[doc("Edit the guide with live reload (http://127.0.0.1:1111), API reference included")]
+[group("docs")]
+guide: api
+    baskingspot-docs serve text
+
+# The API reference data. docgen comes from the baskingspot flake's docs shell,
+# so this is not a Zig build dependency.
+[private]
+api:
+    docgen --root src/root.zig --title text --repo-url https://github.com/baskingspot/text --rev main --format json --out docs/data
+
+[doc("Deploy the rendered docs to Cloudflare as an assets-only Worker (config in wrangler.jsonc). Needs CLOUDFLARE_API_TOKEN in the environment, plus CLOUDFLARE_ACCOUNT_ID if the token can see more than one account")]
+[group("docs")]
+doc-deploy: doc
+    wrangler deploy
