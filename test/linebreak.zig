@@ -73,7 +73,7 @@ test "a URL breaks after every slash, a date does not" {
 test "a URL ends at white space" {
     for ([_][]const u8{ "\n", "\r\n", "\t", "\u{200b}", "\u{3000}" }) |space| {
         var buffer: [64]u8 = undefined;
-        const input = try std.fmt.bufPrint(&buffer, "https://a.example{s}24/7", .{space});
+        const input = try std.mem.print(&buffer, "https://a.example{s}24/7", .{space});
         var it: linebreak.Iterator(rules) = .init(input);
         try testing.expectEqual(8, it.next());
         try testing.expectEqual(17 + space.len, it.next());
