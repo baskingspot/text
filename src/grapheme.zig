@@ -328,8 +328,9 @@ pub fn graphemeStart(input: []const u8, end: usize) usize {
 }
 
 /// How much of `right` belongs to the last cluster of `left` when `right`
-/// follows it. After an edit, this is where the clusters of `right` hold again
-/// without the text on the left. Each side must be valid UTF-8.
+/// follows it. After an edit, segment again from there until a boundary is one
+/// that `right` had on its own. The clusters after it did not change. In a row
+/// of flags, that can be the end of the row. Each side must be valid UTF-8.
 pub fn repairGraphemes(left: []const u8, right: []const u8) usize {
     if (left.len == 0 or right.len == 0) return 0;
     const first = at(right, 0);

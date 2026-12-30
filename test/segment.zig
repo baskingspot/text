@@ -620,3 +620,14 @@ test "sentences: what follows a terminator" {
         '.', '.', '?', ')', ' ', 0x0308, 'a', 'A', 0x05D0, '+', '\r', '\n', 0x2029,
     }, 16, 1000);
 }
+
+test "after a repair, clusters settle at a boundary both texts have" {
+    const left = "🇯";
+    const right = "🇯🇵🇫🇷!"; // Alone: 8, 16, 17. After the edit: 4, 12, 16, 17.
+    var end = segment.repairGraphemes(left, right);
+    try testing.expectEqual(4, end);
+    while (!segment.isGraphemeBoundary(right, end)) {
+        end = segment.graphemeEnd(left ++ right, left.len + end) - left.len;
+    }
+    try testing.expectEqual(16, end);
+}

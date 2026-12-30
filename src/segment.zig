@@ -55,13 +55,15 @@ pub fn sentenceBreak(cp: u21) SentenceBreak {
 }
 
 /// True when there is a word boundary before `input[index]`. The start and the
-/// end of the text are boundaries, unless it is empty.
+/// end of the text are boundaries, unless it is empty. An index past the end is
+/// not a boundary.
 pub fn isWordBoundary(input: []const u21, index: usize) bool {
     return isBoundary(WordContext, input, index);
 }
 
 /// True when there is a sentence boundary before `input[index]`. The start and
-/// the end of the text are boundaries, unless it is empty.
+/// the end of the text are boundaries, unless it is empty. An index past the
+/// end is not a boundary.
 pub fn isSentenceBoundary(input: []const u21, index: usize) bool {
     return isBoundary(SentenceContext, input, index);
 }
@@ -80,6 +82,7 @@ pub fn sentences(input: []const u21) Sentences {
 }
 
 fn isBoundary(comptime Context: type, input: []const u21, index: usize) bool {
+    if (index > input.len) return false;
     if (index == 0 or index >= input.len) return input.len > 0;
 
     // Go back to a code point that settles what the rules for `next` read.
@@ -337,6 +340,8 @@ test "empty text has no boundaries" {
     try testing.expect(!isSentenceBoundary(&.{}, 0));
     try testing.expect(isWordBoundary(&.{'a'}, 0));
     try testing.expect(isWordBoundary(&.{'a'}, 1));
+    try testing.expect(!isWordBoundary(&.{'a'}, 2));
+    try testing.expect(!isSentenceBoundary(&.{'a'}, 2));
 }
 
 test "words" {
