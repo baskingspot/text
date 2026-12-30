@@ -41,7 +41,9 @@ const mixed_utf8 =
     "漢字, 日本語, 中文.\n" ++
     "👩🏽‍🚀🇨🇭👨🏻‍🍼🏳️‍🌈\n";
 
-const thai_line = "ภาษาไทยไม่มีช่องว่างระหว่างคำ\n";
+const thai_line =
+    "ภาษาไทยไม่มีช่องว่าง" ++
+    "ระหว่างคำ\n";
 
 const normalization_text =
     "A\u{030A} \u{00C5} café naïve ﬁ ǆ ẛ ﬃ \u{212B} \u{1E0A} \u{1E0C}" ++
