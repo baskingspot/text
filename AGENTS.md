@@ -22,8 +22,8 @@ direnv loads the dev shell from `.envrc`, which provides Zig, `ziglint`, and
 the base tools, and nothing comes from the system PATH. The shell is already
 in it, so run commands directly. For another directory's dev shell, use
 `direnv exec <dir> <command>`. The justfile is the command interface: `just test`,
-`just lint`, `just conformance`, `just test-zig`, `just bench`, `just ci`, and
-`just regen`.
+`just lint`, `just conformance`, `just test-zig`, `just bench`, `just bench-smoke`,
+`just ci`, and `just regen`.
 Run `just fmt` before you commit.
 
 Tests run under testingx, the org's test runner, a lazy dependency. Every
@@ -41,8 +41,10 @@ Neither skips a test nor reads a file at runtime. `just conformance` also runs
 `test/ucd.zig`, which compares every property of every code point with the raw
 UCD, parsed independently of the generator.
 
-Benchmarks live in `bench/bench.zig` and run through testingx's `addBench`.
-`just bench` builds the suite as fast. Benchmarks are not part of CI.
+Benchmarks live in `src/bench.zig` and the contextual `src/*_bench.zig` files,
+registered with testingx's `addMod` and built with `addBench`. `just bench`
+builds the suite as fast; `just bench-smoke` runs every row once and is part of
+CI.
 
 ## The generated table
 

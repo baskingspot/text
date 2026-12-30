@@ -7,7 +7,7 @@ All notable changes to text are recorded here. The format follows
 
 ### Added
 
-- `just bench` runs the testingx benchmark suite in `bench/bench.zig`.
+- `just bench` runs the testingx benchmark suite in `src/bench.zig`, and `just bench-smoke` runs every row once.
 
 - `unicode` holds the general categories, the UAX #31 `ID_Start` and `ID_Continue` predicates with their NFKC-closed `XID` forms, the `White_Space` property, and the simple `toUpper`, `toLower`, and `toTitle` mappings.
 - `unicode.script` and `unicode.block` answer the Script and Block properties, and `unicode.scriptCode` gives the ISO 15924 code of a script.

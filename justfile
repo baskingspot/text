@@ -20,10 +20,15 @@ conformance:
 test-zig:
     zig build test conformance -Ducd --summary all
 
-[doc("Run the benchmarks (fast). Extra args go to the benchmark binary")]
+[doc("Run the benchmarks (fast by default); args pass to the binary: just bench --benchtime=250ms --filter=Unicode")]
 [group("bench")]
 bench *ARGS:
     zig build bench -- {{ ARGS }}
+
+[doc("Run every benchmark once: proves the suite builds and runs, without measuring")]
+[group("bench")]
+bench-smoke:
+    zig build bench -- --benchtime=8x --count=1 --no-env
 
 [doc("Fetch the pinned UCD and rebuild src/tables.zig and test/data. Commit the result")]
 [group("data")]
@@ -35,7 +40,7 @@ regen:
 lint:
     ziglint
     baskingspot-lint src
-    ziglint fmt --check src test tools bench build.zig build.zig.zon
+    ziglint fmt --check src test tools build.zig build.zig.zon
     nix fmt -- --ci
     oxfmt --check README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md .github .oxfmtrc.jsonc
     actionlint
@@ -45,11 +50,11 @@ lint:
 [doc("Format everything lint checks")]
 [group("lint")]
 fmt:
-    ziglint fmt src test tools bench build.zig build.zig.zon
+    ziglint fmt src test tools build.zig build.zig.zon
     nix fmt
     oxfmt README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md .github .oxfmtrc.jsonc
     just --fmt
 
-[doc("Everything CI runs: the tests, lint, and conformance, then the tests again with zig")]
+[doc("Everything CI runs: the tests, benchmark smoke, lint, and conformance, then the tests again with zig")]
 [group("ci")]
-ci: test lint conformance test-zig
+ci: test bench-smoke lint conformance test-zig
