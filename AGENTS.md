@@ -23,7 +23,7 @@ the base tools, and nothing comes from the system PATH. The shell is already
 in it, so run commands directly. For another directory's dev shell, use
 `direnv exec <dir> <command>`. The justfile is the command interface: `just test`,
 `just lint`, `just conformance`, `just test-zig`, `just bench`, `just bench-smoke`,
-`just ci`, and `just regen`.
+`just doc`, `just guide`, `just ci`, and `just regen`.
 Run `just fmt` before you commit.
 
 Tests run under testingx, the org's test runner, a lazy dependency. Every
