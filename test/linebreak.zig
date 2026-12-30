@@ -70,6 +70,57 @@ test "a URL breaks after every slash, a date does not" {
     );
 }
 
+test "a URL ends at white space" {
+    for ([_][]const u8{ "\n", "\r\n", "\t", "\u{200b}", "\u{3000}" }) |space| {
+        var buffer: [64]u8 = undefined;
+        const input = try std.fmt.bufPrint(&buffer, "https://a.example{s}24/7", .{space});
+        var it: linebreak.Iterator(rules) = .init(input);
+        try testing.expectEqual(8, it.next());
+        try testing.expectEqual(17 + space.len, it.next());
+        try testing.expectEqual(input.len, it.next());
+        try testing.expectEqual(null, it.next());
+    }
+}
+
+test "regional indicator runs pair from the start and reset on other text" {
+    try expectPieces(rules, &.{ "🇦🇧", "🇨🇩", "🇪" });
+    try expectPieces(rules, &.{ "🇦🇧", "a", "🇨🇩" });
+    // A combining mark belongs to the regional indicator before it, and does
+    // not reset the pair count (LB9, LB30a).
+    try expectPieces(rules, &.{ "🇦\u{0301}🇧", "🇨" });
+}
+
+test "a limit past the end finds the end, then null" {
+    var it: linebreak.Iterator(rules) = .init("a");
+    try testing.expectEqual(1, it.nextBefore(2));
+    try testing.expectEqual(null, it.nextBefore(2));
+    var empty: linebreak.Iterator(rules) = .init("");
+    try testing.expectEqual(null, empty.nextBefore(1));
+}
+
+test "nextBefore matches next as the limit rises through UTF-8" {
+    for ([_][]const u8{
+        "",
+        "a",
+        "aé中 b",
+        "https://a.example/24/7",
+        "ภาษาไทยไม่มีช่องว่าง",
+    }) |text| {
+        var full: linebreak.Iterator(rules) = .init(text);
+        var expected: [64]usize = undefined;
+        var expected_count: usize = 0;
+        while (full.next()) |end| : (expected_count += 1) expected[expected_count] = end;
+
+        var it: linebreak.Iterator(rules) = .init(text);
+        var got: [64]usize = undefined;
+        var got_count: usize = 0;
+        for (0..text.len + 2) |limit| {
+            while (it.nextBefore(limit)) |end| : (got_count += 1) got[got_count] = end;
+        }
+        try testing.expectEqualSlices(usize, expected[0..expected_count], got[0..got_count]);
+    }
+}
+
 test "Thai, Lao, Khmer and Burmese break between words" {
     try expectPieces(
         with_words,

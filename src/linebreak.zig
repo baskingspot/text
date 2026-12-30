@@ -3,8 +3,9 @@
 //! `Iterator` takes valid UTF-8 of any length, reads it once, and allocates
 //! nothing. Each end it returns is a place where a new line may start.
 //!
-//! Two choices go beyond the rules. In a word with "://", a break may follow
-//! every slash, also before a digit. And a small kana starts no line.
+//! One choice goes beyond the default rules. LB25 keeps "1/2" together, but in a
+//! URL a break may also follow a slash before a digit. A URL starts at "://" and
+//! ends at white space or a zero width space.
 //!
 //! UAX #14 leaves the words of Thai, Lao, Khmer, and Burmese, which have no
 //! spaces between them, to other means. `words` finds them with a table of
@@ -74,10 +75,11 @@ pub fn Iterator(comptime options: Options) type {
         number: enum { none, open, closed },
         /// LB30a: an odd count of regional indicators ends here.
         odd_indicators: bool,
-        /// This word contains "://".
+        /// In a URL: after "://", up to white space or a zero width space.
         url: bool,
-        /// Nothing so far depends on this byte or any after it. Past the end of the
-        /// text if its length mattered.
+        /// No end so far depends on this byte or any after it, except the end of
+        /// the text. Past the end of the text if its length mattered to another
+        /// end.
         reach: usize,
 
         const Self = @This();
@@ -107,8 +109,10 @@ pub fn Iterator(comptime options: Options) type {
 
         /// Only decide about the ends before limit and the end of the text. Null
         /// once they are all found, and a call with a higher limit goes on from there.
+        /// A limit past the end of the text means the end.
         pub fn nextBefore(self: *Self, limit: usize) ?usize {
-            while (self.index < limit) {
+            const stop = @min(limit, self.text.len);
+            while (self.index < stop) {
                 const item, const end = self.read(self.index);
                 if (self.index != self.piece and !self.joined(item, end)) {
                     self.piece = self.index;
@@ -162,7 +166,12 @@ pub fn Iterator(comptime options: Options) type {
             const item = raw.resolve();
             const kind = item.class;
             switch (kind) {
-                .SP => self.url = false,
+                .SP, .BK, .CR, .LF, .NL, .ZW => self.url = false,
+                // Tabs and the wide spaces are BA, and the no-break spaces are GL.
+                .BA, .GL => if (self.url) {
+                    var it: std.unicode.Utf8Iterator = .{ .bytes = self.text, .i = start };
+                    if (tables.white_space.contains(it.nextCodepoint().?)) self.url = false;
+                },
                 .SY => if (std.mem.endsWith(u8, self.text[0..start], ":/")) {
                     self.url = true;
                 },

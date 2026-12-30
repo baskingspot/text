@@ -139,6 +139,7 @@ const table_len = @divExact(tables.len, std.enums.values(Language).len);
 const table_bits = std.math.log2_int(usize, table_len * 2);
 
 /// The place before the letter at index, if the letters allow a break there.
+/// Null at the first letter of a run, even though a word does start there.
 pub const Place = struct {
     language: Language,
     window: Window,
