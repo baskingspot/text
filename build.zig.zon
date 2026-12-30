@@ -11,11 +11,11 @@
             .hash = "N-V-__8AANHxWwIt4EQAd6ed2GJB3LAy6HBNZO-fmag0ZqR4",
             .lazy = true,
         },
-        // The test runner and the benchmark harness. Lazy: only the root build
-        // uses it, and build.zig returns early for a consumer.
+        // The test runner and bench engine. Lazy: only the root build uses
+        // it, and build.zig returns early for a consumer.
         .testingx = .{
-            .url = "https://baskingspot.dev/testingx/v0.6.0.tar.gz",
-            .hash = "testingx-0.6.0-ib95-yaGAwC1_nvSTOk8ktbCgVfBtDAVTCjNKgXRxBeo",
+            .url = "https://baskingspot.dev/testingx/v0.7.0.tar.gz",
+            .hash = "testingx-0.7.0-ib95-4v2AwAmagq2tdbOY0n26AVoHg3I8o-B04Dgstum",
             .lazy = true,
         },
     },
