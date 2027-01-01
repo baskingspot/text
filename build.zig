@@ -1,4 +1,5 @@
 const std = @import("std");
+const Build = std.Build;
 
 const test_files = [_][]const u8{
     "auxiliary/GraphemeBreakTest.txt",
@@ -35,7 +36,7 @@ const data_files = [_][]const u8{
     "extracted/DerivedJoiningType.txt",
 };
 
-pub fn build(b: *std.Build) void {
+pub fn build(b: *Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -61,7 +62,7 @@ pub fn build(b: *std.Build) void {
     // testingx provides the test runner and the benchmark harness. It is lazy
     // because only the root build uses it.
     const testingx = b.dependencyLazy("testingx", .{ .target = target }) catch return;
-    const runner: std.Build.Step.Compile.TestRunner = .{
+    const runner: Build.Step.Compile.TestRunner = .{
         .path = testingx.path("src/runner.zig"),
         .mode = .simple,
     };
@@ -182,11 +183,11 @@ pub fn build(b: *std.Build) void {
 /// Tests that import the package as its users do. The caller adds the files
 /// they embed.
 fn addTests(
-    b: *std.Build,
+    b: *Build,
     root: []const u8,
-    mod: *std.Build.Module,
-    runner: std.Build.Step.Compile.TestRunner,
-) *std.Build.Step.Compile {
+    mod: *Build.Module,
+    runner: Build.Step.Compile.TestRunner,
+) *Build.Step.Compile {
     return b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path(root),

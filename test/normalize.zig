@@ -3,7 +3,8 @@
 //! themselves.
 
 const std = @import("std");
-const Allocator = std.mem.Allocator;
+const mem = std.mem;
+const Allocator = mem.Allocator;
 const testing = std.testing;
 
 const text = @import("text");
@@ -53,7 +54,7 @@ fn normalizesOnce(allocator: Allocator, input: []const u21) !bool {
     var normalized: std.enums.EnumArray(normalize.Form, []const u21) = .initUndefined();
     for (forms) |form| {
         normalized.set(form, try normalize.normalize(allocator, form, input));
-        const unchanged = std.mem.eql(u21, normalized.get(form), input);
+        const unchanged = mem.eql(u21, normalized.get(form), input);
         if (unchanged != try normalize.isNormalized(allocator, form, input)) return false;
     }
     for (forms) |inner| {
@@ -67,7 +68,7 @@ fn normalizesOnce(allocator: Allocator, input: []const u21) !bool {
                 .nfc, .nfkc => if (compatible) .nfkc else .nfc,
             };
             const twice = try normalize.normalize(allocator, outer, normalized.get(inner));
-            if (!std.mem.eql(u21, normalized.get(expected), twice)) return false;
+            if (!mem.eql(u21, normalized.get(expected), twice)) return false;
         }
     }
     return true;
@@ -106,10 +107,10 @@ fn mapsEachCodePoint(allocator: Allocator, input: []const u21) !bool {
             try lower.appendSlice(allocator, unicode.toLowerFull(cp, &buffer));
         }
     }
-    return std.mem.eql(u21, upper.items, try unicode.upper(allocator, input)) and
-        std.mem.eql(u21, lower.items, try unicode.lower(allocator, input)) and
-        std.mem.eql(u21, title.items, try unicode.title(allocator, input)) and
-        std.mem.eql(u21, fold.items, try unicode.fold(allocator, input));
+    return mem.eql(u21, upper.items, try unicode.upper(allocator, input)) and
+        mem.eql(u21, lower.items, try unicode.lower(allocator, input)) and
+        mem.eql(u21, title.items, try unicode.title(allocator, input)) and
+        mem.eql(u21, fold.items, try unicode.fold(allocator, input));
 }
 
 /// Final_Sigma in table 3-17 of the core specification:

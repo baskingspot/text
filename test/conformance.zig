@@ -6,7 +6,11 @@
 //! embeds the complete files.
 
 const std = @import("std");
-const Allocator = std.mem.Allocator;
+const debug = std.debug;
+const fmt = std.fmt;
+const heap = std.heap;
+const mem = std.mem;
+const Allocator = mem.Allocator;
 const testing = std.testing;
 
 const text = @import("text");
@@ -18,18 +22,18 @@ const segment = text.segment;
 const paragraph = @import("paragraph.zig");
 
 test "GraphemeBreakTest.txt" {
-    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    var arena: heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
 
     var count: usize = 0;
     var lines: Lines = .init(@embedFile("GraphemeBreakTest.txt"));
     while (lines.next()) |line| {
         count += 1;
-        errdefer std.debug.print("{s}\n", .{line});
+        errdefer debug.print("{s}\n", .{line});
         _ = arena.reset(.retain_capacity);
         const input, const breaks = try parseBreaks(arena.allocator(), line);
         for (0..input.len + 1) |index| {
-            const expected = std.mem.findScalar(usize, breaks, index) != null;
+            const expected = mem.findScalar(usize, breaks, index) != null;
             try testing.expectEqual(expected, segment.isGraphemeBoundary(input, index));
         }
         var iterator = segment.graphemes(input);
@@ -73,30 +77,30 @@ fn expectBreaks(
     var lines: Lines = .init(data);
     while (lines.next()) |line| {
         count += 1;
-        errdefer std.debug.print("{s}\n", .{line});
+        errdefer debug.print("{s}\n", .{line});
         input.clearRetainingCapacity();
         boundaries.clearRetainingCapacity();
-        var tokens = std.mem.tokenizeAny(u8, line, " \t");
+        var tokens = mem.tokenizeAny(u8, line, " \t");
         while (tokens.next()) |token| {
-            if (std.mem.eql(u8, token, "÷")) {
+            if (mem.eql(u8, token, "÷")) {
                 try boundaries.append(testing.allocator, true);
-            } else if (std.mem.eql(u8, token, "×")) {
+            } else if (mem.eql(u8, token, "×")) {
                 try boundaries.append(testing.allocator, false);
             } else {
-                try input.append(testing.allocator, try std.fmt.parseInt(u21, token, 16));
+                try input.append(testing.allocator, try fmt.parseInt(u21, token, 16));
             }
         }
         try testing.expectEqual(input.items.len + 1, boundaries.items.len);
 
         for (boundaries.items, 0..) |expected, index| {
-            errdefer std.debug.print("at {d}: ", .{index});
+            errdefer debug.print("at {d}: ", .{index});
             try testing.expectEqual(expected, isBoundary(input.items, index));
         }
 
         var iterator = iterate(input.items);
         var start: usize = 0;
         while (iterator.next()) |piece| {
-            const end = std.mem.findScalarPos(bool, boundaries.items, start + 1, true).?;
+            const end = mem.findScalarPos(bool, boundaries.items, start + 1, true).?;
             try testing.expectEqualSlices(u21, input.items[start..end], piece);
             start = end;
         }
@@ -106,14 +110,14 @@ fn expectBreaks(
 }
 
 test "LineBreakTest.txt" {
-    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    var arena: heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
 
     var count: usize = 0;
     var lines: Lines = .init(@embedFile("LineBreakTest.txt"));
     while (lines.next()) |line| {
         count += 1;
-        errdefer std.debug.print("{s}\n", .{line});
+        errdefer debug.print("{s}\n", .{line});
         _ = arena.reset(.retain_capacity);
         const input, const ends = try parseBreaks(arena.allocator(), line);
         inline for (.{ false, true }) |words| {
@@ -129,12 +133,12 @@ test "LineBreakTest.txt" {
 fn parseBreaks(allocator: Allocator, line: []const u8) !struct { []const u8, []const usize } {
     var input: std.ArrayList(u8) = .empty;
     var breaks: std.ArrayList(usize) = .empty;
-    var tokens = std.mem.tokenizeAny(u8, line, " \t");
+    var tokens = mem.tokenizeAny(u8, line, " \t");
     while (tokens.next()) |token| {
-        if (std.mem.eql(u8, token, "÷")) {
+        if (mem.eql(u8, token, "÷")) {
             try breaks.append(allocator, input.items.len);
-        } else if (!std.mem.eql(u8, token, "×")) {
-            const cp = try std.fmt.parseInt(u21, token, 16);
+        } else if (!mem.eql(u8, token, "×")) {
+            const cp = try fmt.parseInt(u21, token, 16);
             var buffer: [4]u8 = undefined;
             const len = try std.unicode.utf8Encode(cp, &buffer);
             try input.appendSlice(allocator, buffer[0..len]);
@@ -144,7 +148,7 @@ fn parseBreaks(allocator: Allocator, line: []const u8) !struct { []const u8, []c
 }
 
 test "NormalizationTest.txt" {
-    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    var arena: heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
 
     var count: usize = 0;
@@ -152,11 +156,11 @@ test "NormalizationTest.txt" {
     while (lines.next()) |line| {
         count += 1;
         if (line[0] == '@') continue;
-        errdefer std.debug.print("{s}\n", .{line});
+        errdefer debug.print("{s}\n", .{line});
         _ = arena.reset(.retain_capacity);
         const allocator = arena.allocator();
 
-        var fields = std.mem.splitScalar(u8, line, ';');
+        var fields = mem.splitScalar(u8, line, ';');
         var columns: [5][]const u21 = undefined;
         for (&columns) |*column| {
             column.* = try parseNumbers(u21, allocator, fields.next().?, 16);
@@ -188,13 +192,13 @@ fn expectNormalized(
     input: []const u21,
     expected: []const u21,
 ) !void {
-    errdefer std.debug.print("{t} of {any}\n", .{ form, input });
+    errdefer debug.print("{t} of {any}\n", .{ form, input });
     const actual = try normalize.normalize(allocator, form, input);
     try testing.expectEqualSlices(u21, expected, actual);
 }
 
 test "BidiTest.txt" {
-    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    var arena: heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
 
     // `@Levels:` and `@Reorder:` hold for the data lines that follow them.
@@ -204,30 +208,30 @@ test "BidiTest.txt" {
     var lines: Lines = .init(@embedFile("BidiTest.txt"));
     while (lines.next()) |line| {
         count += 1;
-        if (std.mem.cutPrefix(u8, line, "@Levels:")) |rest| {
+        if (mem.cutPrefix(u8, line, "@Levels:")) |rest| {
             levels = rest;
             continue;
         }
-        if (std.mem.cutPrefix(u8, line, "@Reorder:")) |rest| {
+        if (mem.cutPrefix(u8, line, "@Reorder:")) |rest| {
             order = rest;
             continue;
         }
-        errdefer std.debug.print("{s}\n", .{line});
+        errdefer debug.print("{s}\n", .{line});
         _ = arena.reset(.retain_capacity);
         const allocator = arena.allocator();
 
         var input: std.ArrayList(u21) = .empty;
-        const classes, const directions = std.mem.cutScalar(u8, line, ';').?;
-        var names = std.mem.tokenizeAny(u8, classes, " \t");
+        const classes, const directions = mem.cutScalar(u8, line, ';').?;
+        var names = mem.tokenizeAny(u8, classes, " \t");
         while (names.next()) |name| {
             const class = std.meta.stringToEnum(bidi.Class, name).?;
             try input.append(allocator, representative(class));
         }
 
-        const bits = try std.fmt.parseInt(u3, std.mem.trim(u8, directions, " \t"), 16);
+        const bits = try fmt.parseInt(u3, mem.trim(u8, directions, " \t"), 16);
         for ([_]bidi.Direction{ .auto, .ltr, .rtl }, 0..) |direction, bit| {
             if (bits >> @intCast(bit) & 1 == 0) continue;
-            errdefer std.debug.print("{t}: ", .{direction});
+            errdefer debug.print("{t}: ", .{direction});
             const resolved = try paragraph.resolve(allocator, input.items, direction);
             try expectResolved(allocator, levels, order, resolved);
         }
@@ -236,22 +240,22 @@ test "BidiTest.txt" {
 }
 
 test "BidiCharacterTest.txt" {
-    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    var arena: heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
 
     var count: usize = 0;
     var lines: Lines = .init(@embedFile("BidiCharacterTest.txt"));
     while (lines.next()) |line| {
         count += 1;
-        errdefer std.debug.print("{s}\n", .{line});
+        errdefer debug.print("{s}\n", .{line});
         _ = arena.reset(.retain_capacity);
         const allocator = arena.allocator();
 
-        var fields = std.mem.splitScalar(u8, line, ';');
+        var fields = mem.splitScalar(u8, line, ';');
         const input = try parseNumbers(u21, allocator, fields.next().?, 16);
         const directions = [_]bidi.Direction{ .ltr, .rtl, .auto };
-        const direction = directions[try std.fmt.parseInt(usize, fields.next().?, 10)];
-        const paragraph_level = try std.fmt.parseInt(u8, fields.next().?, 10);
+        const direction = directions[try fmt.parseInt(usize, fields.next().?, 10)];
+        const paragraph_level = try fmt.parseInt(u8, fields.next().?, 10);
 
         const resolved = try paragraph.resolve(allocator, input, direction);
         try testing.expectEqual(paragraph_level, resolved.paragraph_level);
@@ -268,15 +272,15 @@ fn expectResolved(
     resolved: paragraph.Resolved,
 ) !void {
     var index: usize = 0;
-    var tokens = std.mem.tokenizeAny(u8, levels, " \t");
+    var tokens = mem.tokenizeAny(u8, levels, " \t");
     while (tokens.next()) |token| : (index += 1) {
-        if (std.mem.eql(u8, token, "x")) {
-            const removed = std.mem.findScalar(usize, resolved.order, index) == null;
+        if (mem.eql(u8, token, "x")) {
+            const removed = mem.findScalar(usize, resolved.order, index) == null;
             try testing.expect(removed);
             continue;
         }
-        errdefer std.debug.print("levels{s} got {any}\n", .{ levels, resolved.levels });
-        const expected = try std.fmt.parseInt(u8, token, 10);
+        errdefer debug.print("levels{s} got {any}\n", .{ levels, resolved.levels });
+        const expected = try fmt.parseInt(u8, token, 10);
         try testing.expectEqual(expected, resolved.levels[index]);
     }
     try testing.expectEqual(index, resolved.levels.len);
@@ -321,25 +325,25 @@ fn parseNumbers(
     base: u8,
 ) ![]const T {
     var out: std.ArrayList(T) = .empty;
-    var tokens = std.mem.tokenizeAny(u8, list, " \t");
+    var tokens = mem.tokenizeAny(u8, list, " \t");
     while (tokens.next()) |token| {
-        try out.append(allocator, try std.fmt.parseInt(T, token, base));
+        try out.append(allocator, try fmt.parseInt(T, token, base));
     }
     return out.items;
 }
 
 /// The lines of a UCD file without comments and blank lines.
 const Lines = struct {
-    lines: std.mem.SplitIterator(u8, .scalar),
+    lines: mem.SplitIterator(u8, .scalar),
 
     fn init(data: []const u8) Lines {
-        return .{ .lines = std.mem.splitScalar(u8, data, '\n') };
+        return .{ .lines = mem.splitScalar(u8, data, '\n') };
     }
 
     fn next(self: *Lines) ?[]const u8 {
         while (self.lines.next()) |raw| {
-            const end = std.mem.findScalar(u8, raw, '#') orelse raw.len;
-            const line = std.mem.trim(u8, raw[0..end], " \t\r");
+            const end = mem.findScalar(u8, raw, '#') orelse raw.len;
+            const line = mem.trim(u8, raw[0..end], " \t\r");
             if (line.len > 0) return line;
         }
         return null;

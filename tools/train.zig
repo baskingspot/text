@@ -3,6 +3,7 @@
 //! Each language gets a table of 2^BITS weights, which take half a byte each.
 
 const std = @import("std");
+const mem = std.mem;
 
 const words = @import("text").linebreak.words;
 
@@ -24,7 +25,7 @@ pub fn main(init: std.process.Init) !void {
     const bits = try std.fmt.parseInt(u5, args[2], 10);
 
     var examples: Examples = .initFill(.empty);
-    var lines = std.mem.tokenizeScalar(u8, text, '\n');
+    var lines = mem.tokenizeScalar(u8, text, '\n');
     while (lines.next()) |line| try read(arena, &examples, line);
     var output: std.ArrayList(u8) = .empty;
     for (std.enums.values(words.Language)) |language| {
@@ -41,10 +42,10 @@ pub fn main(init: std.process.Init) !void {
     try cwd.writeFile(init.io, .{ .sub_path = args[3], .data = output.items });
 }
 
-fn read(arena: std.mem.Allocator, examples: *Examples, marked: []const u8) !void {
-    const run = try std.mem.replaceOwned(u8, arena, marked, "|", "");
+fn read(arena: mem.Allocator, examples: *Examples, marked: []const u8) !void {
+    const run = try mem.replaceOwned(u8, arena, marked, "|", "");
     var start: usize = 0;
-    var ends = std.mem.splitScalar(u8, marked, '|');
+    var ends = mem.splitScalar(u8, marked, '|');
     while (ends.next()) |word| {
         var i = start;
         while (i < start + word.len) : (i += 3) {
@@ -64,7 +65,7 @@ fn quantize(weight: f32) i4 {
 
 // Logistic regression with AdaGrad. Predict with the rounded weights but move
 // the exact ones, so that training makes up for the rounding.
-fn fit(arena: std.mem.Allocator, examples: []Example, bits: u5) ![]f32 {
+fn fit(arena: mem.Allocator, examples: []Example, bits: u5) ![]f32 {
     const weights = try arena.alloc(f32, @as(usize, 1) << bits);
     const slopes = try arena.alloc(f32, weights.len);
     const sums = try arena.alloc(f64, weights.len);

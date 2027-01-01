@@ -8,9 +8,12 @@
 //! Usage: gen UCD_DIR OUT
 
 const std = @import("std");
+const array_hash_map = std.array_hash_map;
 const Io = std.Io;
 const Writer = std.Io.Writer;
-const Allocator = std.mem.Allocator;
+const math = std.math;
+const mem = std.mem;
+const Allocator = mem.Allocator;
 const testing = std.testing;
 
 const table = @import("table");
@@ -257,11 +260,11 @@ fn generate(arena: Allocator, ucd: Ucd, w: *Writer) !void {
 
 /// The first line names the release: `# DerivedCoreProperties-18.0.0.txt`.
 fn parseVersion(data: []const u8) ![]const u8 {
-    const line, _ = std.mem.cutScalar(u8, data, '\n') orelse return error.MissingVersion;
-    const name = std.mem.trim(u8, line, " \r");
-    const rest = std.mem.cutPrefix(u8, name, "# DerivedCoreProperties-") orelse
+    const line, _ = mem.cutScalar(u8, data, '\n') orelse return error.MissingVersion;
+    const name = mem.trim(u8, line, " \r");
+    const rest = mem.cutPrefix(u8, name, "# DerivedCoreProperties-") orelse
         return error.MissingVersion;
-    return std.mem.cutSuffix(u8, rest, ".txt") orelse error.MissingVersion;
+    return mem.cutSuffix(u8, rest, ".txt") orelse error.MissingVersion;
 }
 
 /// One data line: a code point or a range, then the fields after it. A
@@ -284,26 +287,26 @@ const Line = struct {
 };
 
 const Lines = struct {
-    lines: std.mem.SplitIterator(u8, .scalar),
+    lines: mem.SplitIterator(u8, .scalar),
 
     fn init(data: []const u8) Lines {
-        return .{ .lines = std.mem.splitScalar(u8, data, '\n') };
+        return .{ .lines = mem.splitScalar(u8, data, '\n') };
     }
 
     fn next(self: *Lines) !?Line {
         while (self.lines.next()) |raw| {
             errdefer std.debug.print("gen: {s}\n", .{raw});
-            const default = std.mem.cutPrefix(u8, raw, "# @missing:");
-            if (default == null and std.mem.find(u8, raw, "@missing:") != null) {
+            const default = mem.cutPrefix(u8, raw, "# @missing:");
+            if (default == null and mem.find(u8, raw, "@missing:") != null) {
                 return error.BadDefault;
             }
             const text = default orelse raw;
-            const body = text[0 .. std.mem.findScalar(u8, text, '#') orelse text.len];
-            if (std.mem.trim(u8, body, " \t\r").len == 0) continue;
+            const body = text[0 .. mem.findScalar(u8, text, '#') orelse text.len];
+            if (mem.trim(u8, body, " \t\r").len == 0) continue;
 
-            var parts = std.mem.splitScalar(u8, body, ';');
-            const range = std.mem.trim(u8, parts.first(), " \t");
-            const first, const last = std.mem.cut(u8, range, "..") orelse .{ range, range };
+            var parts = mem.splitScalar(u8, body, ';');
+            const range = mem.trim(u8, parts.first(), " \t");
+            const first, const last = mem.cut(u8, range, "..") orelse .{ range, range };
             var line: Line = .{
                 .first = try parseCodePoint(first),
                 .last = try parseCodePoint(last),
@@ -314,7 +317,7 @@ const Lines = struct {
             if (line.first > line.last) return error.BadRange;
             while (parts.next()) |part| : (line.len += 1) {
                 if (line.len == line.fields.len) return error.TooManyFields;
-                line.fields[line.len] = std.mem.trim(u8, part, " \t\r");
+                line.fields[line.len] = mem.trim(u8, part, " \t\r");
             }
             return line;
         }
@@ -331,7 +334,7 @@ fn parseCodePoint(text: []const u8) !u21 {
 fn parseSequence(text: []const u8) ![3]u21 {
     var out: [3]u21 = @splat(0);
     var len: usize = 0;
-    var parts = std.mem.tokenizeScalar(u8, text, ' ');
+    var parts = mem.tokenizeScalar(u8, text, ' ');
     while (parts.next()) |part| : (len += 1) {
         if (len == out.len) return error.SequenceTooLong;
         out[len] = try parseCodePoint(part);
@@ -347,7 +350,7 @@ const Property = struct {
     values: []const u16,
 };
 
-const Aliases = std.array_hash_map.String([]const u8);
+const Aliases = array_hash_map.String([]const u8);
 
 /// Read a property from the file that lists it, defaults included. `name` picks
 /// one property out of a file with several. `aliases` maps the long names the
@@ -360,17 +363,17 @@ fn parseProperty(
 ) !Property {
     var values = try arena.alloc(u16, code_points);
     // Every code point needs a value, from a default at the least.
-    const unset = std.math.maxInt(u16);
+    const unset = math.maxInt(u16);
     @memset(values, unset);
     const assigned = try arena.alloc(bool, code_points);
     @memset(assigned, false);
-    var found: std.array_hash_map.String(void) = .empty;
+    var found: array_hash_map.String(void) = .empty;
     var past_defaults = false;
 
     var lines: Lines = .init(data);
     while (try lines.next()) |line| {
         if (name) |wanted| {
-            if (!std.mem.eql(u8, try line.field(0), wanted)) continue;
+            if (!mem.eql(u8, try line.field(0), wanted)) continue;
         }
         const index = @intFromBool(name != null);
         var value = try line.field(index);
@@ -381,19 +384,19 @@ fn parseProperty(
         } else {
             past_defaults = true;
             const range = assigned[line.first .. @as(usize, line.last) + 1];
-            if (std.mem.findScalar(bool, range, true) != null) return error.TwoValues;
+            if (mem.findScalar(bool, range, true) != null) return error.TwoValues;
             @memset(range, true);
         }
         const entry = try found.getOrPut(arena, value);
         @memset(values[line.first .. @as(usize, line.last) + 1], @intCast(entry.index));
     }
-    if (std.mem.findScalar(u16, values, unset) != null) return error.NoDefault;
+    if (mem.findScalar(u16, values, unset) != null) return error.NoDefault;
 
     // Sorted names keep the enum stable when a file changes its order.
     const names = try arena.dupe([]const u8, found.keys());
-    std.mem.sort([]const u8, names, {}, struct {
+    mem.sort([]const u8, names, {}, struct {
         fn less(_: void, a: []const u8, b: []const u8) bool {
-            return std.mem.order(u8, a, b) == .lt;
+            return mem.order(u8, a, b) == .lt;
         }
     }.less);
     const sorted = try arena.alloc(u16, names.len);
@@ -405,12 +408,12 @@ fn parseProperty(
 /// Long value name to short, for one property of `PropertyValueAliases.txt`.
 fn parseAliases(arena: Allocator, data: []const u8, property: []const u8) !Aliases {
     var out: Aliases = .empty;
-    var lines = std.mem.splitScalar(u8, data, '\n');
+    var lines = mem.splitScalar(u8, data, '\n');
     while (lines.next()) |line| {
-        var fields = std.mem.splitScalar(u8, line, ';');
-        if (!std.mem.eql(u8, std.mem.trim(u8, fields.first(), " "), property)) continue;
-        const short = std.mem.trim(u8, fields.next() orelse return error.MissingField, " ");
-        const long = std.mem.trim(u8, fields.next() orelse return error.MissingField, " \r");
+        var fields = mem.splitScalar(u8, line, ';');
+        if (!mem.eql(u8, mem.trim(u8, fields.first(), " "), property)) continue;
+        const short = mem.trim(u8, fields.next() orelse return error.MissingField, " ");
+        const long = mem.trim(u8, fields.next() orelse return error.MissingField, " \r");
         try out.put(arena, long, short);
     }
     return out;
@@ -423,7 +426,7 @@ fn parseSet(arena: Allocator, data: []const u8, name: []const u8) ![]const bool 
     var found = false;
     var lines: Lines = .init(data);
     while (try lines.next()) |line| {
-        if (!std.mem.eql(u8, try line.field(0), name)) continue;
+        if (!mem.eql(u8, try line.field(0), name)) continue;
         if (line.missing) return error.UnexpectedDefault;
         if (line.len != 1) return error.UnexpectedField;
         @memset(set[line.first .. @as(usize, line.last) + 1], true);
@@ -467,15 +470,15 @@ fn parseUnicodeData(arena: Allocator, data: []const u8) !UnicodeData {
         // `<..., First>` and `<..., Last>` lines give one range.
         var end = cp;
         const name = try line.field(0);
-        if (std.mem.endsWith(u8, name, ", First>")) {
+        if (mem.endsWith(u8, name, ", First>")) {
             const last = try lines.next() orelse return error.UnfinishedRange;
-            if (!std.mem.endsWith(u8, last.fields[0], ", Last>")) return error.UnfinishedRange;
+            if (!mem.endsWith(u8, last.fields[0], ", Last>")) return error.UnfinishedRange;
             end = try last.codePoint();
-        } else if (std.mem.endsWith(u8, name, ", Last>")) return error.UnfinishedRange;
+        } else if (mem.endsWith(u8, name, ", Last>")) return error.UnfinishedRange;
         previous = end;
 
         const index = for (category_names, 0..) |candidate, index| {
-            if (std.mem.eql(u8, candidate, try line.field(1))) break index;
+            if (mem.eql(u8, candidate, try line.field(1))) break index;
         } else return error.UnknownCategory;
         @memset(category[cp .. @as(usize, end) + 1], @intCast(index));
         const class = try std.fmt.parseInt(u8, try line.field(2), 10);
@@ -485,11 +488,11 @@ fn parseUnicodeData(arena: Allocator, data: []const u8) !UnicodeData {
             var mapping = line.fields[4];
             const compatibility = mapping[0] == '<';
             if (compatibility) {
-                _, mapping = std.mem.cutScalar(u8, mapping, '>') orelse
+                _, mapping = mem.cutScalar(u8, mapping, '>') orelse
                     return error.BadDecomposition;
             }
             var to: std.ArrayList(u21) = .empty;
-            var parts = std.mem.tokenizeScalar(u8, mapping, ' ');
+            var parts = mem.tokenizeScalar(u8, mapping, ' ');
             while (parts.next()) |part| try to.append(arena, try parseCodePoint(part));
             if (to.items.len == 0) return error.BadDecomposition;
             try decompositions.append(arena, .{
@@ -555,8 +558,8 @@ fn parseSpecialCasing(arena: Allocator, data: []const u8) !SpecialCasing {
             if (conditions.len == 0) return error.UnknownCondition;
             if (std.ascii.isLower(conditions[0])) continue;
             const known = cp == 0x03A3 and
-                std.mem.eql(u8, conditions, "Final_Sigma") and
-                std.mem.eql(u8, line.fields[0], "03C2");
+                mem.eql(u8, conditions, "Final_Sigma") and
+                mem.eql(u8, line.fields[0], "03C2");
             if (!known) return error.UnknownCondition;
             final_sigma = true;
             continue;
@@ -600,7 +603,7 @@ fn parseCaseFolding(arena: Allocator, data: []const u8) !Folds {
 fn narrow(arena: Allocator, values: []const u16) ![]const u8 {
     const out = try arena.alloc(u8, values.len);
     for (values, out) |value, *to| {
-        to.* = std.math.cast(u8, value) orelse return error.TooManyValues;
+        to.* = math.cast(u8, value) orelse return error.TooManyValues;
     }
     return out;
 }
@@ -648,7 +651,7 @@ fn writeArray(w: *Writer, comptime T: type, items: []const T) !void {
 fn lessRow(comptime len: usize) fn (void, [len]u21, [len]u21) bool {
     return struct {
         fn less(_: void, a: [len]u21, b: [len]u21) bool {
-            return std.mem.order(u21, &a, &b) == .lt;
+            return mem.order(u21, &a, &b) == .lt;
         }
     }.less;
 }
@@ -674,12 +677,12 @@ fn Distinct(comptime T: type) type {
         const Self = @This();
 
         fn init(arena: Allocator, items: []const T, len: usize) !Self {
-            var seen: std.array_hash_map.String(void) = .empty;
+            var seen: array_hash_map.String(void) = .empty;
             var chunks: std.ArrayList(T) = .empty;
             const numbers = try arena.alloc(usize, @divExact(items.len, len));
             for (numbers, 0..) |*number, index| {
                 const chunk = items[index * len ..][0..len];
-                const entry = try seen.getOrPut(arena, std.mem.sliceAsBytes(chunk));
+                const entry = try seen.getOrPut(arena, mem.sliceAsBytes(chunk));
                 if (!entry.found_existing) try chunks.appendSlice(arena, chunk);
                 number.* = entry.index;
             }
@@ -697,7 +700,7 @@ fn buildTable(
     // The last row of a table with fewer keys than code points is partial.
     const padded = try arena.alloc(
         usize,
-        std.mem.alignForward(usize, leaves.numbers.len, table.row_len),
+        mem.alignForward(usize, leaves.numbers.len, table.row_len),
     );
     @memset(padded, 0);
     for (leaves.numbers, padded[0..leaves.numbers.len]) |leaf, *offset| {
@@ -731,7 +734,7 @@ fn writeTable(
 
 fn cast(comptime T: type, arena: Allocator, items: []const usize) ![]const T {
     const out = try arena.alloc(T, items.len);
-    for (items, out) |item, *to| to.* = std.math.cast(T, item) orelse return error.TableTooLarge;
+    for (items, out) |item, *to| to.* = math.cast(T, item) orelse return error.TableTooLarge;
     return out;
 }
 
@@ -749,7 +752,7 @@ fn writeBlocks(arena: Allocator, w: *Writer, block: Property) !void {
     const values = try arena.alloc(u16, code_points / 16);
     for (values, 0..) |*value, index| {
         value.* = block.values[index * 16];
-        if (!std.mem.allEqual(u16, block.values[index * 16 ..][0..16], value.*)) {
+        if (!mem.allEqual(u16, block.values[index * 16 ..][0..16], value.*)) {
             return error.UnalignedBlock;
         }
     }
@@ -760,8 +763,8 @@ fn writeBlocks(arena: Allocator, w: *Writer, block: Property) !void {
     for (ranges, 0..) |*range, index| {
         const value: u16 = @intCast(index);
         range.* = .{
-            @intCast(std.mem.findScalar(u16, block.values, value).?),
-            @intCast(std.mem.findScalarLast(u16, block.values, value).?),
+            @intCast(mem.findScalar(u16, block.values, value).?),
+            @intCast(mem.findScalarLast(u16, block.values, value).?),
         };
     }
     try w.writeAll("\n/// The first and last code point of each block, in the order of `Block`.");
@@ -815,8 +818,8 @@ const Graphemes = struct {
         const pictographic = self.pictographic[cp];
         const presentation = pictographic and self.presentation[cp];
         return for (grapheme_symbols, 0..) |candidate, index| {
-            if (std.mem.eql(u8, candidate.class, class) and
-                std.mem.eql(u8, candidate.incb, incb) and
+            if (mem.eql(u8, candidate.class, class) and
+                mem.eql(u8, candidate.incb, incb) and
                 candidate.pictographic == pictographic and
                 candidate.presentation == presentation) break @intCast(index);
         } else error.UnknownCombination;
@@ -850,10 +853,10 @@ fn writeLineBreak(arena: Allocator, w: *Writer, data: LineBreak) !void {
         const name = lineBreakName(cp, data.class.names[data.class.values[cp]], category);
         const class = try nameIndex(&line_break_names, name);
         const wide = for ([_][]const u8{ "F", "W", "H" }) |candidate| {
-            if (std.mem.eql(u8, width, candidate)) break true;
+            if (mem.eql(u8, width, candidate)) break true;
         } else false;
         // LB30b also covers the pictographs that no character has yet.
-        const reserved = data.pictographic[cp] and std.mem.eql(u8, category, "Cn");
+        const reserved = data.pictographic[cp] and mem.eql(u8, category, "Cn");
         value.* = @intCast(class | @as(u8, @intFromBool(wide)) << 6 |
             @as(u8, @intFromBool(reserved)) << 7);
     }
@@ -872,16 +875,16 @@ fn lineBreakName(cp: usize, class: []const u8, category: []const u8) []const u8 
     return switch (std.meta.stringToEnum(Raw, class) orelse return class) {
         .AI, .SG, .XX => "AL",
         .CJ => "NS",
-        .SA => if (std.mem.eql(u8, category, "Mn") or std.mem.eql(u8, category, "Mc"))
+        .SA => if (mem.eql(u8, category, "Mn") or mem.eql(u8, category, "Mc"))
             "CM"
         else switch (cp) {
             // The blocks of the languages `linebreak.words` knows.
             0x0E00...0x0EFF, 0x1000...0x103F, 0x1780...0x17FF => "SA",
             else => "AL",
         },
-        .QU => if (std.mem.eql(u8, category, "Pi"))
+        .QU => if (mem.eql(u8, category, "Pi"))
             "initial_quote"
-        else if (std.mem.eql(u8, category, "Pf"))
+        else if (mem.eql(u8, category, "Pf"))
             "final_quote"
         else
             "QU",
@@ -890,7 +893,7 @@ fn lineBreakName(cp: usize, class: []const u8, category: []const u8) []const u8 
 
 fn nameIndex(names: []const []const u8, name: []const u8) !usize {
     return for (names, 0..) |candidate, index| {
-        if (std.mem.eql(u8, candidate, name)) break index;
+        if (mem.eql(u8, candidate, name)) break index;
     } else error.UnknownValue;
 }
 
@@ -903,12 +906,12 @@ const Case = struct {
 
 /// Simple mappings are distances, which repeat far more than their targets do.
 fn writeCase(arena: Allocator, w: *Writer, cases: [4]Case) !void {
-    var deltas: std.array_hash_map.Auto(i32, void) = .empty;
+    var deltas: array_hash_map.Auto(i32, void) = .empty;
     for (cases) |case| {
         const values = try arena.alloc(u8, code_points);
         for (case.simple, values, 0..) |to, *value, cp| {
             const entry = try deltas.getOrPut(arena, @as(i32, to) - @as(i32, @intCast(cp)));
-            value.* = std.math.cast(u8, entry.index) orelse return error.TooManyDeltas;
+            value.* = math.cast(u8, entry.index) orelse return error.TooManyDeltas;
         }
         try w.writeAll("\n/// The value is an index into `case_deltas`.");
         try writeTable(u8, arena, w, case.name, values);
@@ -916,10 +919,10 @@ fn writeCase(arena: Allocator, w: *Writer, cases: [4]Case) !void {
         var full: std.ArrayList([4]u21) = .empty;
         for (case.full) |mapping| {
             const simple: [3]u21 = .{ case.simple[mapping.cp], 0, 0 };
-            if (std.mem.eql(u21, &mapping.to, &simple)) continue;
+            if (mem.eql(u21, &mapping.to, &simple)) continue;
             try full.append(arena, .{ mapping.cp, mapping.to[0], mapping.to[1], mapping.to[2] });
         }
-        std.mem.sort([4]u21, full.items, {}, lessRow(4));
+        mem.sort([4]u21, full.items, {}, lessRow(4));
         try w.writeAll(
             \\
             \\/// The full mappings that differ from the simple one: a code point,
@@ -946,7 +949,7 @@ fn writeDecompositions(
     var sequences: std.ArrayList(u21) = .empty;
     try sequences.append(arena, 0);
     for (decompositions) |entry| {
-        values[entry.cp] = std.math.cast(u16, sequences.items.len) orelse
+        values[entry.cp] = math.cast(u16, sequences.items.len) orelse
             return error.TableTooLarge;
         try sequences.append(
             arena,
@@ -982,7 +985,7 @@ fn writeCompositions(
         if (entry.to.len != 2) return error.BadDecomposition;
         try compositions.append(arena, .{ entry.to[1], entry.to[0], entry.cp });
     }
-    std.mem.sort([3]u21, compositions.items, {}, lessRow(3));
+    mem.sort([3]u21, compositions.items, {}, lessRow(3));
 
     const values = try arena.alloc(u16, code_points);
     @memset(values, 0);
@@ -1015,7 +1018,7 @@ fn writeCompositions(
     );
     try writeRows(w, "compositions", 2, rows.items);
 
-    std.mem.sort([3]u21, composites.items, {}, lessRow(3));
+    mem.sort([3]u21, composites.items, {}, lessRow(3));
     try w.writeAll(
         \\
         \\/// Every composite, ascending, as the indexes of its row and its header in
@@ -1066,19 +1069,19 @@ fn writeBidi(
     data: []const u8,
     decompositions: []const Decomposition,
 ) !void {
-    const first_bracket = std.mem.alignForward(usize, classes.names.len, 2);
+    const first_bracket = mem.alignForward(usize, classes.names.len, 2);
     const values = try arena.dupe(u8, try narrow(arena, classes.values));
     const neutral = try nameIndex(classes.names, "ON");
 
     // BD16 pairs a bracket with the canonical equivalent of its partner too, so
     // name every pair by a closing bracket that does not decompose.
-    var canonical: std.array_hash_map.Auto(u21, u21) = .empty;
+    var canonical: array_hash_map.Auto(u21, u21) = .empty;
     for (decompositions) |entry| {
         if (!entry.compatibility and entry.to.len == 1) {
             try canonical.put(arena, entry.cp, entry.to[0]);
         }
     }
-    var pairs: std.array_hash_map.Auto(u21, void) = .empty;
+    var pairs: array_hash_map.Auto(u21, void) = .empty;
     var opening: usize = 0;
     var closing: usize = 0;
     var previous: u21 = 0;
@@ -1090,13 +1093,13 @@ fn writeBidi(
         if (values[cp] != neutral) return error.UnexpectedClass;
         const partner = try parseCodePoint(try line.field(0));
         const kind = try line.field(1);
-        const closes = std.mem.eql(u8, kind, "c");
-        if (!closes and !std.mem.eql(u8, kind, "o")) return error.UnknownBracketType;
+        const closes = mem.eql(u8, kind, "c");
+        if (!closes and !mem.eql(u8, kind, "o")) return error.UnknownBracketType;
         if (closes) closing += 1 else opening += 1;
         const name = if (closes) cp else partner;
         const pair = try pairs.getOrPut(arena, canonical.get(name) orelse name);
         const code = first_bracket + 2 * pair.index + @intFromBool(closes);
-        values[cp] = std.math.cast(u8, code) orelse return error.TooManyBrackets;
+        values[cp] = math.cast(u8, code) orelse return error.TooManyBrackets;
     }
     if (opening == 0 or opening != closing) return error.UnpairedBracket;
 

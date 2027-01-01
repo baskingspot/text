@@ -5,7 +5,8 @@
 //! only `bidi.class` with the package.
 
 const std = @import("std");
-const Allocator = std.mem.Allocator;
+const mem = std.mem;
+const Allocator = mem.Allocator;
 const testing = std.testing;
 
 const text = @import("text");
@@ -549,7 +550,7 @@ fn bd16(arena: Allocator, sequence: Sequence) ![]const Pair {
             }
         }
     }
-    std.mem.sort(Pair, pairs.items, {}, Pair.lessThan);
+    mem.sort(Pair, pairs.items, {}, Pair.lessThan);
     return pairs.items;
 }
 
@@ -687,7 +688,7 @@ fn ruleL2(arena: Allocator, line: []const Character) ![]usize {
             var end = start;
             while (end < visual.len and visual[end].level >= level) end += 1;
             if (end == start) continue;
-            std.mem.reverse(Character, visual[start..end]);
+            mem.reverse(Character, visual[start..end]);
             start = end - 1;
         }
     }
@@ -727,7 +728,7 @@ const pdi = 0x2069;
 fn agreeBetween(comptime prefix: []const u21, comptime suffix: []const u21) generate.Check {
     return struct {
         fn check(arena: Allocator, input: []const u21) !bool {
-            const paragraph = try std.mem.concat(arena, u21, &.{ prefix, input, suffix });
+            const paragraph = try mem.concat(arena, u21, &.{ prefix, input, suffix });
             const level = try paragraphLevel(arena, paragraph);
             const expected = [_]Resolved{
                 try resolve(arena, paragraph, 0),
@@ -745,7 +746,7 @@ fn agreeBetween(comptime prefix: []const u21, comptime suffix: []const u21) gene
 fn isEqual(expected: Resolved, actual: Resolved) bool {
     if (expected.paragraph_level != actual.paragraph_level) return false;
     if (expected.levels.len != actual.levels.len) return false;
-    if (!std.mem.eql(usize, expected.order, actual.order)) return false;
+    if (!mem.eql(usize, expected.order, actual.order)) return false;
     for (expected.order) |index| {
         if (expected.levels[index] != actual.levels[index]) return false;
     }

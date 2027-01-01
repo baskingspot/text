@@ -6,7 +6,8 @@
 //! reference itself.
 
 const std = @import("std");
-const Allocator = std.mem.Allocator;
+const mem = std.mem;
+const Allocator = mem.Allocator;
 const testing = std.testing;
 
 const text = @import("text");
@@ -339,18 +340,18 @@ fn expectReference(data: []const u8, comptime reference: Predicate) !void {
     var boundaries: std.ArrayList(bool) = .empty;
     defer boundaries.deinit(testing.allocator);
 
-    var lines = std.mem.splitScalar(u8, data, '\n');
+    var lines = mem.splitScalar(u8, data, '\n');
     while (lines.next()) |line| {
         errdefer std.debug.print("{s}\n", .{line});
         input.clearRetainingCapacity();
         boundaries.clearRetainingCapacity();
 
-        const end = std.mem.findScalar(u8, line, '#') orelse line.len;
-        var tokens = std.mem.tokenizeAny(u8, line[0..end], " \t\r");
+        const end = mem.findScalar(u8, line, '#') orelse line.len;
+        var tokens = mem.tokenizeAny(u8, line[0..end], " \t\r");
         while (tokens.next()) |token| {
-            if (std.mem.eql(u8, token, "÷")) {
+            if (mem.eql(u8, token, "÷")) {
                 try boundaries.append(testing.allocator, true);
-            } else if (std.mem.eql(u8, token, "×")) {
+            } else if (mem.eql(u8, token, "×")) {
                 try boundaries.append(testing.allocator, false);
             } else {
                 try input.append(testing.allocator, try std.fmt.parseInt(u21, token, 16));
@@ -396,7 +397,7 @@ fn agrees(
                 var start = first;
                 while (iterator.next()) |piece| {
                     if (start == input.len) return false;
-                    const end = std.mem.findScalarPos(bool, boundaries, start + 1, true).?;
+                    const end = mem.findScalarPos(bool, boundaries, start + 1, true).?;
                     if (piece.ptr != input[start..].ptr or piece.len != end - start) return false;
                     start = end;
                 }

@@ -5,6 +5,7 @@
 //! prints the smallest input that still fails and the seed of the run.
 
 const std = @import("std");
+const heap = std.heap;
 const Allocator = std.mem.Allocator;
 const testing = std.testing;
 
@@ -13,7 +14,7 @@ pub const Check = fn (allocator: Allocator, input: []const u21) anyerror!bool;
 
 /// Check every sequence of at most `max_len` code points of `alphabet`.
 pub fn exhaustive(comptime check: Check, alphabet: []const u21, comptime max_len: usize) !void {
-    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    var arena: heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
 
     for (0..max_len + 1) |len| {
@@ -38,7 +39,7 @@ pub fn random(
     comptime max_len: usize,
     count: usize,
 ) !void {
-    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    var arena: heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     var prng: std.Random.DefaultPrng = .init(testing.random_seed);
     const rng = prng.random();
@@ -57,7 +58,7 @@ pub fn random(
     }
 }
 
-fn expect(comptime check: Check, arena: *std.heap.ArenaAllocator, input: []const u21) !void {
+fn expect(comptime check: Check, arena: *heap.ArenaAllocator, input: []const u21) !void {
     if (try passes(check, arena, input)) return;
 
     const smallest = try testing.allocator.dupe(u21, input);
@@ -69,14 +70,14 @@ fn expect(comptime check: Check, arena: *std.heap.ArenaAllocator, input: []const
     return error.TestUnexpectedResult;
 }
 
-fn passes(comptime check: Check, arena: *std.heap.ArenaAllocator, input: []const u21) !bool {
+fn passes(comptime check: Check, arena: *heap.ArenaAllocator, input: []const u21) !bool {
     _ = arena.reset(.retain_capacity);
     return check(arena.allocator(), input);
 }
 
 /// Drop ever smaller pieces while the input still fails. Returns the length
 /// that is left.
-fn shrink(comptime check: Check, arena: *std.heap.ArenaAllocator, input: []u21) !usize {
+fn shrink(comptime check: Check, arena: *heap.ArenaAllocator, input: []u21) !usize {
     var len = input.len;
     var piece = len / 2;
     while (piece > 0) : (piece /= 2) {
@@ -103,7 +104,7 @@ test "a failure shrinks to the part that matters" {
             return std.mem.find(u21, input, &.{ 'a', 'b' }) == null;
         }
     }.check;
-    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    var arena: heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     var input = [_]u21{ 'x', 'a', 'x', 'x', 'a', 'b', 'x' };
     const len = try shrink(notBeforeB, &arena, &input);

@@ -6,7 +6,11 @@
 //! headers of the files describe the formats.
 
 const std = @import("std");
-const Allocator = std.mem.Allocator;
+const debug = std.debug;
+const enums = std.enums;
+const heap = std.heap;
+const mem = std.mem;
+const Allocator = mem.Allocator;
 const testing = std.testing;
 
 const text = @import("text");
@@ -21,12 +25,12 @@ const generate = @import("generate.zig");
 const code_points = 0x110000;
 
 test "the files are the release the package names" {
-    const first_line, _ = std.mem.cutScalar(u8, @embedFile("Scripts.txt"), '\n').?;
+    const first_line, _ = mem.cutScalar(u8, @embedFile("Scripts.txt"), '\n').?;
     try testing.expectEqualStrings("# Scripts-" ++ unicode.version ++ ".txt", first_line);
 }
 
 test "UnicodeData.txt and SpecialCasing.txt" {
-    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    var arena: heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
 
@@ -43,7 +47,7 @@ test "UnicodeData.txt and SpecialCasing.txt" {
         const first, const end = .{ entry.first, @as(usize, entry.last) + 1 };
         @memset(category[first..end], try parseValue(unicode.Category, entry.fields[2]));
         @memset(combining_class[first..end], try std.fmt.parseInt(u8, entry.fields[3], 10));
-        @memset(mirrored[first..end], std.mem.eql(u8, entry.fields[9], "Y"));
+        @memset(mirrored[first..end], mem.eql(u8, entry.fields[9], "Y"));
         // No range has a mapping. An empty titlecase field means the uppercase
         // mapping, and any other empty field the code point itself.
         const title_field = if (entry.fields[14].len > 0) entry.fields[14] else entry.fields[12];
@@ -93,7 +97,7 @@ test "UnicodeData.txt and SpecialCasing.txt" {
 }
 
 test "CaseFolding.txt" {
-    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    var arena: heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const simple = try identity(arena.allocator());
     const full = try identity(arena.allocator());
@@ -118,14 +122,14 @@ test "Blocks.txt" {
     defer allocator.free(expected);
     try expectProperty(unicode.Block, expected, unicode.block);
 
-    var ranges: std.enums.EnumMap(unicode.Block, unicode.BlockRange) = .{};
+    var ranges: enums.EnumMap(unicode.Block, unicode.BlockRange) = .{};
     var lines: Records = .init(data, .data);
     while (try lines.next()) |line| {
         var record = line;
         const block = try parseValue(unicode.Block, record.field());
         ranges.put(block, .{ .start = record.first, .end = record.last, .block = block });
     }
-    for (std.enums.values(unicode.Block)) |block| {
+    for (enums.values(unicode.Block)) |block| {
         try testing.expectEqual(ranges.get(block), unicode.blockRange(block));
     }
 }
@@ -160,18 +164,18 @@ test "enumerated properties" {
 }
 
 test "script codes" {
-    var codes: std.enums.EnumMap(unicode.Script, []const u8) = .{};
-    var lines = std.mem.splitScalar(u8, @embedFile("PropertyValueAliases.txt"), '\n');
+    var codes: enums.EnumMap(unicode.Script, []const u8) = .{};
+    var lines = mem.splitScalar(u8, @embedFile("PropertyValueAliases.txt"), '\n');
     while (lines.next()) |line| {
-        var fields = std.mem.tokenizeAny(u8, line, " ;");
-        if (!std.mem.eql(u8, fields.next() orelse continue, "sc")) continue;
+        var fields = mem.tokenizeAny(u8, line, " ;");
+        if (!mem.eql(u8, fields.next() orelse continue, "sc")) continue;
         const code = fields.next().?;
         const name = fields.next().?;
         // No character has this script.
-        if (std.mem.eql(u8, name, "Katakana_Or_Hiragana")) continue;
+        if (mem.eql(u8, name, "Katakana_Or_Hiragana")) continue;
         codes.put(try parseValue(unicode.Script, name), code);
     }
-    for (std.enums.values(unicode.Script)) |script| {
+    for (enums.values(unicode.Script)) |script| {
         const expected = codes.get(script) orelse return error.NoCode;
         try testing.expectEqualStrings(expected, &unicode.scriptCode(script));
     }
@@ -189,7 +193,7 @@ test "LineBreak.txt" {
     defer testing.allocator.free(raw);
     for (raw, 0..) |value, index| {
         const cp: u21 = @intCast(index);
-        errdefer std.debug.print("U+{X:0>4}\n", .{cp});
+        errdefer debug.print("U+{X:0>4}\n", .{cp});
         const category = unicode.category(cp);
         const expected: linebreak.Class = switch (value) {
             // LB1
@@ -227,7 +231,7 @@ test "EastAsianWidth.txt" {
     defer testing.allocator.free(widths);
     for (widths, 0..) |width, index| {
         const cp: u21 = @intCast(index);
-        errdefer std.debug.print("U+{X:0>4}\n", .{cp});
+        errdefer debug.print("U+{X:0>4}\n", .{cp});
         switch (linebreak.class(cp)) {
             // A line ends after these, or LB10 takes them for a letter.
             .BK, .CR, .LF, .NL, .SP, .ZW, .CM, .ZWJ => continue,
@@ -250,14 +254,14 @@ test "a skin tone stays with a pictograph that no character has yet" {
     var lines: Records = .init(@embedFile("emoji-data.txt"), .data);
     while (try lines.next()) |line| {
         var record = line;
-        if (!std.mem.eql(u8, record.field(), "Extended_Pictographic")) continue;
+        if (!mem.eql(u8, record.field(), "Extended_Pictographic")) continue;
         for (record.first..@as(usize, record.last) + 1) |cp| {
             reserved[cp] = unicode.isUnassigned(@intCast(cp));
         }
     }
     for (reserved, 0..) |is_reserved, index| {
         const cp: u21 = @intCast(index);
-        errdefer std.debug.print("U+{X:0>4}\n", .{cp});
+        errdefer debug.print("U+{X:0>4}\n", .{cp});
         const class = linebreak.class(cp);
         if (class != .AL and class != .ID and class != .EB) continue;
         var buffer: [8]u8 = undefined;
@@ -278,7 +282,7 @@ test "BidiBrackets.txt" {
     while (try lines.next()) |line| {
         var record = line;
         const partner = try parseCodePoint(record.field());
-        const opens = std.mem.eql(u8, record.field(), "o");
+        const opens = mem.eql(u8, record.field(), "o");
         const bracket: Bracket = .{ .cp = record.first, .partner = partner, .opens = opens };
         try brackets.append(testing.allocator, bracket);
     }
@@ -287,7 +291,7 @@ test "BidiBrackets.txt" {
         if (!open.opens) continue;
         for (brackets.items) |close| {
             if (close.opens) continue;
-            errdefer std.debug.print("U+{X:0>4} U+{X:0>4}\n", .{ open.cp, close.cp });
+            errdefer debug.print("U+{X:0>4} U+{X:0>4}\n", .{ open.cp, close.cp });
             // As a pair, both brackets take the R before them (N0). Alone, the
             // closing one is between R and L, and takes the paragraph's L (N2).
             const input = [_]u21{ 0x05D0, open.cp, 0x05D0, close.cp, 'a' };
@@ -345,7 +349,7 @@ fn expectEnumerated(
 ) !void {
     const expected = try enumerated(T, testing.allocator, data, property);
     defer testing.allocator.free(expected);
-    errdefer std.debug.print("{s}\n", .{@typeName(T)});
+    errdefer debug.print("{s}\n", .{@typeName(T)});
     try expectProperty(T, expected, actual);
 }
 
@@ -355,10 +359,10 @@ fn expectBinary(data: []const u8, property: []const u8, comptime actual: fn (u21
     var lines: Records = .init(data, .data);
     while (try lines.next()) |line| {
         var record = line;
-        if (!std.mem.eql(u8, record.field(), property)) continue;
+        if (!mem.eql(u8, record.field(), property)) continue;
         @memset(expected[record.first .. @as(usize, record.last) + 1], true);
     }
-    errdefer std.debug.print("{s}\n", .{property});
+    errdefer debug.print("{s}\n", .{property});
     try expectProperty(bool, expected, actual);
 }
 
@@ -367,27 +371,27 @@ fn expectGroup(
     prefix: []const u8,
     comptime actual: fn (u21) bool,
 ) !void {
-    var members: std.enums.EnumSet(unicode.Category) = .empty;
-    for (std.enums.values(unicode.Category)) |value| {
-        if (std.mem.startsWith(u8, @tagName(value), prefix)) members.insert(value);
+    var members: enums.EnumSet(unicode.Category) = .empty;
+    for (enums.values(unicode.Category)) |value| {
+        if (mem.startsWith(u8, @tagName(value), prefix)) members.insert(value);
     }
-    errdefer std.debug.print("{s}\n", .{prefix});
+    errdefer debug.print("{s}\n", .{prefix});
     for (category, 0..) |value, cp| {
-        errdefer std.debug.print("U+{X:0>4}\n", .{cp});
+        errdefer debug.print("U+{X:0>4}\n", .{cp});
         try testing.expectEqual(members.contains(value), actual(@intCast(cp)));
     }
 }
 
 fn expectProperty(comptime T: type, expected: []const T, comptime actual: fn (u21) T) !void {
     for (expected, 0..) |value, cp| {
-        errdefer std.debug.print("U+{X:0>4}\n", .{cp});
+        errdefer debug.print("U+{X:0>4}\n", .{cp});
         try testing.expectEqual(value, actual(@intCast(cp)));
     }
 }
 
 fn expectSimple(expected: []const Mapping, comptime actual: fn (u21) u21) !void {
     for (expected, 0..) |mapping, cp| {
-        errdefer std.debug.print("U+{X:0>4}\n", .{cp});
+        errdefer debug.print("U+{X:0>4}\n", .{cp});
         try testing.expectEqual(mapping.buffer[0], actual(@intCast(cp)));
     }
 }
@@ -397,7 +401,7 @@ fn expectFull(
     comptime actual: fn (u21, *[3]u21) []const u21,
 ) !void {
     for (expected, 0..) |mapping, cp| {
-        errdefer std.debug.print("U+{X:0>4}\n", .{cp});
+        errdefer debug.print("U+{X:0>4}\n", .{cp});
         var buffer: [3]u21 = undefined;
         const sequence = actual(@intCast(cp), &buffer);
         try testing.expectEqualSlices(u21, mapping.buffer[0..mapping.len], sequence);
@@ -411,7 +415,7 @@ const Mapping = struct {
 
     fn parse(field: []const u8) !Mapping {
         var mapping: Mapping = .{ .buffer = undefined, .len = 0 };
-        var tokens = std.mem.tokenizeScalar(u8, field, ' ');
+        var tokens = mem.tokenizeScalar(u8, field, ' ');
         while (tokens.next()) |token| : (mapping.len += 1) {
             mapping.buffer[mapping.len] = try parseCodePoint(token);
         }
@@ -450,7 +454,7 @@ fn enumerated(
         while (try lines.next()) |line| {
             var record = line;
             if (property) |name| {
-                if (!std.mem.eql(u8, record.field(), name)) continue;
+                if (!mem.eql(u8, record.field(), name)) continue;
             }
             const value = try parseValue(T, record.field());
             @memset(values[record.first .. @as(usize, record.last) + 1], value);
@@ -483,18 +487,18 @@ fn parseValue(comptime T: type, name: []const u8) !T {
         });
         return long.get(name) orelse error.UnknownValue;
     }
-    if (T == unicode.JoiningType and std.mem.eql(u8, name, "Non_Joining")) return .U;
-    for (std.enums.values(T)) |value| {
+    if (T == unicode.JoiningType and mem.eql(u8, name, "Non_Joining")) return .U;
+    for (enums.values(T)) |value| {
         if (matches(@tagName(value), name)) return value;
     }
-    std.debug.print("no {s} is named {s}\n", .{ @typeName(T), name });
+    debug.print("no {s} is named {s}\n", .{ @typeName(T), name });
     return error.UnknownValue;
 }
 
 fn matches(a: []const u8, b: []const u8) bool {
     const ignored = " -_";
-    var left = std.mem.tokenizeAny(u8, a, ignored);
-    var right = std.mem.tokenizeAny(u8, b, ignored);
+    var left = mem.tokenizeAny(u8, a, ignored);
+    var right = mem.tokenizeAny(u8, b, ignored);
     var x: []const u8 = "";
     var y: []const u8 = "";
     while (true) {
@@ -513,7 +517,7 @@ fn parseCodePoint(field: []const u8) !u21 {
 
 /// The lines `code point or range; field; ...` of a UCD file.
 const Records = struct {
-    lines: std.mem.SplitIterator(u8, .scalar),
+    lines: mem.SplitIterator(u8, .scalar),
     kind: Kind,
 
     /// `@missing` lines are comments that give the default of a range.
@@ -522,32 +526,32 @@ const Records = struct {
     const Record = struct {
         first: u21,
         last: u21,
-        rest: std.mem.SplitIterator(u8, .scalar),
+        rest: mem.SplitIterator(u8, .scalar),
 
         /// The next field, empty after the last one.
         fn field(self: *Record) []const u8 {
-            return std.mem.trim(u8, self.rest.next() orelse "", " \t\r");
+            return mem.trim(u8, self.rest.next() orelse "", " \t\r");
         }
     };
 
     fn init(data: []const u8, kind: Kind) Records {
-        return .{ .lines = std.mem.splitScalar(u8, data, '\n'), .kind = kind };
+        return .{ .lines = mem.splitScalar(u8, data, '\n'), .kind = kind };
     }
 
     fn next(self: *Records) !?Record {
         while (self.lines.next()) |line| {
             const content = switch (self.kind) {
-                .data => line[0 .. std.mem.findScalar(u8, line, '#') orelse line.len],
-                .missing => std.mem.cutPrefix(u8, line, "# @missing: ") orelse continue,
+                .data => line[0 .. mem.findScalar(u8, line, '#') orelse line.len],
+                .missing => mem.cutPrefix(u8, line, "# @missing: ") orelse continue,
             };
             var record: Record = .{
                 .first = 0,
                 .last = 0,
-                .rest = std.mem.splitScalar(u8, content, ';'),
+                .rest = mem.splitScalar(u8, content, ';'),
             };
             const range = record.field();
             if (range.len == 0) continue;
-            const first, const last = std.mem.cut(u8, range, "..") orelse .{ range, range };
+            const first, const last = mem.cut(u8, range, "..") orelse .{ range, range };
             record.first = try parseCodePoint(first);
             record.last = try parseCodePoint(last);
             return record;
@@ -559,12 +563,12 @@ const Records = struct {
 /// The entries of UnicodeData.txt. A pair of lines whose names end in
 /// `First>` and `Last>` is one entry.
 const UnicodeData = struct {
-    lines: std.mem.SplitIterator(u8, .scalar),
+    lines: mem.SplitIterator(u8, .scalar),
 
     const Entry = struct { first: u21, last: u21, fields: [15][]const u8 };
 
     const init: UnicodeData = .{
-        .lines = std.mem.splitScalar(u8, @embedFile("UnicodeData.txt"), '\n'),
+        .lines = mem.splitScalar(u8, @embedFile("UnicodeData.txt"), '\n'),
     };
 
     fn next(self: *UnicodeData) !?Entry {
@@ -572,11 +576,11 @@ const UnicodeData = struct {
         while (self.lines.next()) |line| {
             if (line.len == 0) continue;
             var entry: Entry = undefined;
-            var fields = std.mem.splitScalar(u8, line, ';');
+            var fields = mem.splitScalar(u8, line, ';');
             for (&entry.fields) |*field| field.* = fields.next().?;
             entry.last = try parseCodePoint(entry.fields[0]);
             entry.first = range_first orelse entry.last;
-            if (!std.mem.endsWith(u8, entry.fields[1], ", First>")) return entry;
+            if (!mem.endsWith(u8, entry.fields[1], ", First>")) return entry;
             range_first = entry.last;
         }
         return null;
@@ -590,7 +594,7 @@ test "normalization agrees with the definitions on related characters" {
 
     // Characters picked from the whole database rarely interact. Each round
     // picks a few, and mixes them with everything they decompose to.
-    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    var arena: heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     for (0..1000) |_| {
         _ = arena.reset(.retain_capacity);
@@ -651,7 +655,7 @@ test "only primary composites compose" {
     // Every pair of a first and a second part of a canonical mapping, with a
     // starter that composes with nothing after each pair.
     const reference = try loadReference();
-    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    var arena: heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
     var firsts: std.array_hash_map.Auto(u21, void) = .empty;
@@ -679,11 +683,11 @@ test "every code point that NFC keeps and NFD splits is a pair" {
     var buffer: [256]u8 = undefined;
     for (0..unicode.max_code_point + 1) |index| {
         const cp: u21 = @intCast(index);
-        errdefer std.debug.print("U+{X:0>4}\n", .{cp});
-        var fixed: std.heap.FixedBufferAllocator = .init(&buffer);
+        errdefer debug.print("U+{X:0>4}\n", .{cp});
+        var fixed: heap.FixedBufferAllocator = .init(&buffer);
         const allocator = fixed.allocator();
         const nfd = try normalize.normalize(allocator, .nfd, &.{cp});
-        const splits = !std.mem.eql(u21, nfd, &.{cp});
+        const splits = !mem.eql(u21, nfd, &.{cp});
         const kept = try normalize.isNormalized(allocator, .nfc, &.{cp});
         try testing.expectEqual(!kept, normalize.isCompositionExcluded(cp));
         const pair = normalize.decomposePair(cp) orelse {
@@ -702,7 +706,7 @@ test "a step gives the canonical mapping of every code point" {
     const reference = try loadReference();
     for (0..unicode.max_code_point + 1) |index| {
         const cp: u21 = @intCast(index);
-        errdefer std.debug.print("U+{X:0>4}\n", .{cp});
+        errdefer debug.print("U+{X:0>4}\n", .{cp});
         const step = normalize.decomposeStep(cp);
         const mapping = reference.mappings.get(cp);
         if (mapping == null or mapping.?.kind == .compatible) {
@@ -727,13 +731,13 @@ test "a code point absent from Part 1 of NormalizationTest.txt normalizes to its
     const listed = try filled(bool, testing.allocator, false);
     defer testing.allocator.free(listed);
     const data = @embedFile("NormalizationTest.txt");
-    _, const from_part_1 = std.mem.cut(u8, data, "\n@Part1").?;
-    const part_1, _ = std.mem.cut(u8, from_part_1, "\n@Part2").?;
-    var lines = std.mem.splitScalar(u8, part_1, '\n');
+    _, const from_part_1 = mem.cut(u8, data, "\n@Part1").?;
+    const part_1, _ = mem.cut(u8, from_part_1, "\n@Part2").?;
+    var lines = mem.splitScalar(u8, part_1, '\n');
     _ = lines.next();
     while (lines.next()) |line| {
         if (line.len == 0 or line[0] == '#') continue;
-        const source, _ = std.mem.cutScalar(u8, line, ';').?;
+        const source, _ = mem.cutScalar(u8, line, ';').?;
         listed[try parseCodePoint(source)] = true;
     }
 
@@ -751,20 +755,20 @@ test "a code point absent from Part 1 of NormalizationTest.txt normalizes to its
         if (separate) try input.append(testing.allocator, 0);
         try input.append(testing.allocator, @intCast(cp));
     }
-    for (std.enums.values(normalize.Form)) |form| {
+    for (enums.values(normalize.Form)) |form| {
         const actual = try normalize.normalize(testing.allocator, form, input.items);
         defer testing.allocator.free(actual);
-        errdefer std.debug.print("{t}\n", .{form});
+        errdefer debug.print("{t}\n", .{form});
         try testing.expectEqualSlices(u21, input.items, actual);
     }
 }
 
 fn agreesWithReference(allocator: Allocator, input: []const u21) !bool {
     const reference = try loadReference();
-    for (std.enums.values(normalize.Form)) |form| {
+    for (enums.values(normalize.Form)) |form| {
         const expected = try reference.normalized(allocator, form, input);
         const actual = try normalize.normalize(allocator, form, input);
-        if (!std.mem.eql(u21, expected, actual)) return false;
+        if (!mem.eql(u21, expected, actual)) return false;
     }
     return true;
 }
@@ -774,7 +778,7 @@ var loaded: ?Reference = null;
 /// `generate.Check` has no context, so the reference is global. It lives as
 /// long as the process.
 fn loadReference() !*const Reference {
-    if (loaded == null) loaded = try .init(std.heap.page_allocator);
+    if (loaded == null) loaded = try .init(heap.page_allocator);
     return &loaded.?;
 }
 
@@ -804,7 +808,7 @@ const Reference = struct {
 
     fn init(gpa: Allocator) !Reference {
         // Never freed: see `loadReference`.
-        const arena = try gpa.create(std.heap.ArenaAllocator);
+        const arena = try gpa.create(heap.ArenaAllocator);
         arena.* = .init(gpa);
         const allocator = arena.allocator();
 
@@ -834,7 +838,7 @@ const Reference = struct {
                 continue
             else if (entry.fields[5][0] == '<') .compatible else .canonical;
             var to: std.ArrayList(u21) = .empty;
-            var tokens = std.mem.tokenizeScalar(u8, entry.fields[5], ' ');
+            var tokens = mem.tokenizeScalar(u8, entry.fields[5], ' ');
             while (tokens.next()) |token| {
                 if (token[0] != '<') try to.append(allocator, try parseCodePoint(token));
             }
@@ -882,7 +886,7 @@ const Reference = struct {
                 }
             }
         }
-        std.debug.assert(syllable == 0xD7A4);
+        debug.assert(syllable == 0xD7A4);
 
         self.marks = marks.items;
         self.primary = primary.items;
@@ -938,7 +942,7 @@ const Reference = struct {
                 const a = self.classes[items[index - 1]];
                 const b = self.classes[items[index]];
                 if (a > b and b > 0) {
-                    std.mem.swap(u21, &items[index - 1], &items[index]);
+                    mem.swap(u21, &items[index - 1], &items[index]);
                     exchanged = true;
                 }
             }

@@ -7,15 +7,15 @@ let
     {
       x86_64-linux = {
         name = "linux-x64";
-        sha256 = "66a9e35d25532e68dcf5342b95c9e931340c7d1546b805abe731406ac88033ac";
+        sha256 = "sha256-ZqnjXSVTLmjc9TQrlcnpMTQMfRVGuAWr5zFAasiAM6w=";
       };
       aarch64-linux = {
         name = "linux-arm64";
-        sha256 = "a5d61eb09cf740996cca5fc1939cfd728aa72e76fa9caf496d9248bebf89a516";
+        sha256 = "sha256-pdYesJz3QJlsyl/Bk5z9coqnLnb6nK9JbZJIvr+JpRY=";
       };
       aarch64-darwin = {
         name = "macos-arm64";
-        sha256 = "e905a6f6167904064f64760989e76ad58ade2318bec4659115e94618f799d933";
+        sha256 = "sha256-6QWm9hZ5BAZPZHYJiedq1YreIxi+xGWRFelGGPeZ2TM=";
       };
     }
     .${system};
@@ -30,5 +30,9 @@ pkgs.stdenvNoCC.mkDerivation {
   dontConfigure = true;
   dontBuild = true;
   dontFixup = true;
-  installPhase = "install -D bs $out/bin/bs";
+  installPhase = ''
+    runHook preInstall
+    install -D bs $out/bin/bs
+    runHook postInstall
+  '';
 }

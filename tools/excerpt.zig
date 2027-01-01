@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const Io = std.Io;
+const mem = std.mem;
 
 const File = struct {
     path: []const u8,
@@ -48,14 +49,14 @@ pub fn main(init: std.process.Init) !void {
     }
 }
 
-fn excerpt(arena: std.mem.Allocator, file: File, data: []const u8) ![]const u8 {
+fn excerpt(arena: mem.Allocator, file: File, data: []const u8) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
-    var lines = std.mem.splitScalar(u8, data, '\n');
+    var lines = mem.splitScalar(u8, data, '\n');
 
     // The header ends at the first bare comment line.
     while (lines.next()) |raw| {
-        const line = std.mem.trimEnd(u8, raw, " \r");
-        if (std.mem.eql(u8, line, "#")) break;
+        const line = mem.trimEnd(u8, raw, " \r");
+        if (mem.eql(u8, line, "#")) break;
         try out.print(arena, "{s}\n", .{line});
     }
     try out.appendSlice(arena, "#\n# Cut from the complete file by tools/excerpt.zig.\n\n");
@@ -66,12 +67,12 @@ fn excerpt(arena: std.mem.Allocator, file: File, data: []const u8) ![]const u8 {
     var order: []const u8 = "";
     var index: usize = 0;
     while (lines.next()) |raw| {
-        const end = std.mem.findScalar(u8, raw, '#') orelse raw.len;
-        const line = std.mem.trim(u8, raw[0..end], " \t\r");
+        const end = mem.findScalar(u8, raw, '#') orelse raw.len;
+        const line = mem.trim(u8, raw[0..end], " \t\r");
         if (line.len == 0) continue;
-        if (std.mem.startsWith(u8, line, "@Levels:")) {
+        if (mem.startsWith(u8, line, "@Levels:")) {
             levels = line;
-        } else if (std.mem.startsWith(u8, line, "@Reorder:")) {
+        } else if (mem.startsWith(u8, line, "@Reorder:")) {
             order = line;
         } else if (line[0] == '@') {
             index = 0;
