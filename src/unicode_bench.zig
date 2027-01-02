@@ -48,6 +48,14 @@ pub fn benchmarkUnicodeFold(b: *testingx.B) !void {
     try input.mapping(unicode.fold, input.case_text, b);
 }
 
+pub fn benchmarkUnicodeFoldFullAscii(b: *testingx.B) !void {
+    try input.foldCodePoints(input.fold_ascii, b);
+}
+
+pub fn benchmarkUnicodeFoldFullNonAscii(b: *testingx.B) !void {
+    try input.foldCodePoints(input.fold_non_ascii, b);
+}
+
 pub fn benchmarkUnicodeAsciiUpper(b: *testingx.B) !void {
     try input.mapping(unicode.upper, input.ascii, b);
 }

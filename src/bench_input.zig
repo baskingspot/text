@@ -14,6 +14,8 @@ pub const samples_len = 64 * 1024;
 
 pub const mixed = repeat(mixed_utf8);
 pub const ascii = repeat(ascii_line);
+pub const fold_ascii = repeat(fold_ascii_line);
+pub const fold_non_ascii = repeat(fold_non_ascii_line);
 pub const thai = repeat(thai_line);
 pub const normalization_input = mixed ++ normalization_text;
 pub const case_text = "Straße GROSSẞ İIıi Σίσυφος ОН она ǅ ǆ Ǆ";
@@ -23,6 +25,13 @@ pub const bidi_text =
     "👩🏽‍🚀 mixed with 👨🏻‍🍼 and more.";
 pub const ascii_line =
     "The quick brown fox (jumps) over the lazy dog. It can't be 3.14, she said.\n";
+
+const fold_ascii_line =
+    " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`" ++
+    "abcdefghijklmnopqrstuvwxyz{|}~\n";
+
+const fold_non_ascii_line =
+    "ßİıΣίσυφοςἔπεαἈθῆναιΐКириллицаёжикЩукаǅǆǄﬃẞǰ";
 
 fn repeat(comptime line: []const u8) []const u8 {
     const lines: [256][line.len]u8 = comptime @splat(line[0..line.len].*);
@@ -141,6 +150,23 @@ pub fn mapping(comptime map: anytype, comptime utf8: []const u8, b: *testingx.B)
         const mapped = try map(b.allocator, code_points);
         defer b.allocator.free(mapped);
         sink +%= mapped.len;
+    }
+}
+
+/// Fold each code point of `utf8` with `foldFull`.
+pub fn foldCodePoints(comptime utf8: []const u8, b: *testingx.B) !void {
+    const code_points = try decode(b.allocator, utf8);
+    defer b.allocator.free(code_points);
+    b.setBytes(@intCast(code_points.len * @sizeOf(u21)));
+
+    var sink: usize = 0;
+    defer b.keepAlive(sink);
+    while (try b.loop()) {
+        for (code_points) |cp| {
+            var buffer: [3]u21 = undefined;
+            const folded = text.unicode.foldFull(cp, &buffer);
+            sink +%= @as(usize, folded[0]) + folded.len;
+        }
     }
 }
 

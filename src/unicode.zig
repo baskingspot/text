@@ -273,6 +273,11 @@ pub fn title(allocator: Allocator, input: []const u21) ![]u21 {
 /// The full case folding of one code point, which can expand to three. The
 /// result points into `buf`.
 pub fn foldFull(cp: u21, buf: *[3]u21) []const u21 {
+    // ASCII folds without a table: only A-Z change and none expand.
+    if (cp < 0x80) {
+        buf[0] = if (cp -% 'A' < 26) cp + ('a' - 'A') else cp;
+        return buf[0..1];
+    }
     return mapFull(&tables.full_fold, tables.fold, cp, buf);
 }
 
@@ -514,4 +519,16 @@ test "case folding" {
     const folded = try fold(allocator, &.{ 'S', 't', 'r', 'a', 0x00DF, 'e' });
     defer allocator.free(folded);
     try testing.expectEqualSlices(u21, &.{ 's', 't', 'r', 'a', 's', 's', 'e' }, folded);
+}
+
+test "ASCII case folding stays in ASCII" {
+    var buf: [3]u21 = undefined;
+    for (0..0x80) |index| {
+        const cp: u21 = @intCast(index);
+        const expected: u21 = if (cp >= 'A' and cp <= 'Z') cp + ('a' - 'A') else cp;
+        try testing.expectEqualSlices(u21, &.{expected}, foldFull(cp, &buf));
+    }
+    // The first expansion is U+00DF, above the fast path.
+    try testing.expectEqualSlices(u21, &.{ 's', 's' }, foldFull(0x00DF, &buf));
+    try testing.expectEqualSlices(u21, &.{0x03BC}, foldFull(0x00B5, &buf));
 }
