@@ -1,5 +1,6 @@
 //! The normalize module's benchmarks: the four normalization forms over mixed
-//! text with composites, Hangul, and compatibility mappings, and plain ASCII.
+//! text with composites, Hangul, and compatibility mappings, English and French
+//! text, and plain ASCII.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -41,6 +42,20 @@ pub fn benchmarkNormalizeNfkd(b: *testingx.B) !void {
     try input.mapping(nfkd, input.normalization_input, b);
 }
 
-pub fn benchmarkNormalizeAsciiNfc(b: *testingx.B) !void {
+// English and French take the ASCII and Latin-1 fast paths. The mixed rows are
+// the non-ASCII controls that keep the tables busy.
+pub fn benchmarkNormalizeNfcEnglish(b: *testingx.B) !void {
     try input.mapping(nfc, input.ascii, b);
+}
+
+pub fn benchmarkNormalizeNfkcEnglish(b: *testingx.B) !void {
+    try input.mapping(nfkc, input.ascii, b);
+}
+
+pub fn benchmarkNormalizeNfcFrench(b: *testingx.B) !void {
+    try input.mapping(nfc, input.french, b);
+}
+
+pub fn benchmarkNormalizeNfkcFrench(b: *testingx.B) !void {
+    try input.mapping(nfkc, input.french, b);
 }

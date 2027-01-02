@@ -11,6 +11,11 @@ const Allocator = std.mem.Allocator;
 const table = @import("table.zig");
 const tables = @import("tables.zig");
 
+/// The first code point with a nonzero canonical combining class.
+const first_combining_mark: u21 = 0x0300;
+/// The first code point with a decomposition, canonical or compatible.
+const first_decomposition: u21 = 0x00A0;
+
 /// One of the four normalization forms.
 pub const Form = enum {
     /// Canonical decomposition.
@@ -58,6 +63,8 @@ pub fn isNormalized(
 
 /// The canonical combining class of `cp`. Code points with no entry are 0.
 pub fn combiningClass(cp: u21) u8 {
+    // No code point below the first combining mark has a nonzero class.
+    if (cp < first_combining_mark) return 0;
     return tables.combining_class.get(cp);
 }
 
@@ -70,6 +77,9 @@ pub fn isCompositionExcluded(cp: u21) bool {
 /// The composite that NFC makes of a code point and the one after it, or null.
 /// Whether a mark between them blocks this is up to the caller.
 pub fn composePair(first: u21, second: u21) ?u21 {
+    // Nothing below the first combining mark composes with what is before it.
+    if (second < first_combining_mark) return null;
+
     if (first >= hangul.l_base and first < hangul.l_base + hangul.l_count and
         second >= hangul.v_base and second < hangul.v_base + hangul.v_count)
     {
@@ -143,6 +153,9 @@ fn decomposeInto(
     cp: u21,
     compatibility: bool,
 ) !void {
+    // No code point below U+00A0 has a decomposition.
+    if (cp < first_decomposition) return out.append(allocator, cp);
+
     if (cp >= hangul.s_base and cp < hangul.s_base + hangul.s_count) {
         const index = cp - hangul.s_base;
         try out.append(allocator, hangul.l_base + index / hangul.n_count);
@@ -290,4 +303,25 @@ test "isNormalized" {
     try testing.expect(try isNormalized(testing.allocator, .nfc, &.{0x00C5}));
     try testing.expect(!try isNormalized(testing.allocator, .nfc, &.{ 'A', 0x030A }));
     try testing.expect(try isNormalized(testing.allocator, .nfd, &.{ 'A', 0x030A }));
+}
+
+test "the fast-path bounds hold in the tables" {
+    for (0..first_combining_mark) |index| {
+        const cp: u21 = @intCast(index);
+        try testing.expectEqual(@as(u8, 0), tables.combining_class.get(cp));
+        try testing.expectEqual(@as(u16, 0), tables.composition.get(cp));
+    }
+    for (0..first_decomposition) |index| {
+        try testing.expectEqual(@as(u16, 0), tables.decomposition.get(@intCast(index)));
+    }
+    try testing.expectEqual(@as(u8, 230), combiningClass(first_combining_mark));
+    try testing.expectEqual(@as(?u21, 0x00C0), composePair('A', first_combining_mark));
+
+    const compatible = try normalize(testing.allocator, .nfkd, &.{first_decomposition});
+    defer testing.allocator.free(compatible);
+    try testing.expectEqualSlices(u21, &.{' '}, compatible);
+
+    const unchanged = try normalize(testing.allocator, .nfkd, &.{first_decomposition - 1});
+    defer testing.allocator.free(unchanged);
+    try testing.expectEqualSlices(u21, &.{first_decomposition - 1}, unchanged);
 }

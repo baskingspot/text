@@ -16,6 +16,7 @@ pub const mixed = repeat(mixed_utf8);
 pub const ascii = repeat(ascii_line);
 pub const fold_ascii = repeat(fold_ascii_line);
 pub const fold_non_ascii = repeat(fold_non_ascii_line);
+pub const french = repeat(french_line);
 pub const thai = repeat(thai_line);
 pub const normalization_input = mixed ++ normalization_text;
 pub const case_text = "Straße GROSSẞ İIıi Σίσυφος ОН она ǅ ǆ Ǆ";
@@ -32,6 +33,10 @@ const fold_ascii_line =
 
 const fold_non_ascii_line =
     "ßİıΣίσυφοςἔπεαἈθῆναιΐКириллицаёжикЩукаǅǆǄﬃẞǰ";
+
+const french_line =
+    "Le cœur a ses raisons que la raison ne connaît point. " ++
+    "Déjà vu, naïve façade, coöperate, garçon, élève, Noël, août, où.\n";
 
 fn repeat(comptime line: []const u8) []const u8 {
     const lines: [256][line.len]u8 = comptime @splat(line[0..line.len].*);
